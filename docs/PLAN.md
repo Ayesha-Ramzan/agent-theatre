@@ -1,6 +1,6 @@
 # Agent Theatre: Plan
 
-> See what Claude Code is doing behind the terminal, live, acted out by a doodle.
+> See what Claude Code is doing behind the terminal, live, acted out in an isometric office.
 
 ## 1. Problem
 
@@ -16,7 +16,7 @@ Claude Code session that is running right now and shows each step in three ways:
 
 | View | What it shows |
 |---|---|
-| **Stage** | A doodle mascot walks to "stations" (Bookshelf = Read, Workbench = Edit, Terminal = Bash, Window = Web, Skill box = Skills, Helper door = Subagents) and acts out each step with a speech bubble. |
+| **Stage** | The agent's pixel character walks between isometric "stations" (Bookshelf = Read, Workbench = Edit, Terminal = Bash, Window = Web, Skill box = Skills, Helper door = Subagents) and acts out each step with a speech bubble. |
 | **The Loop** | The agent loop as a diagram: Prompt → Context → Think → Act → Observe → (repeat) → Answer. The current step lights up and an iteration counter climbs. A "What's happening?" card explains each step in plain words. |
 | **Timeline + Stats** | Every event as a chip on a film strip (click one for details), tool counts by category, a context-window meter, and turn duration. |
 
@@ -75,7 +75,7 @@ Every event carries `ts`, `session`, and `agent` (`main` or a subagent id).
 - **Web**: React 19, Vite and TypeScript. The mascot and stations are hand-made SVG.
   A "boiling line" sketch effect comes from SVG `feTurbulence` and `feDisplacementMap`.
   CSS animations, no animation library.
-- **Fonts**: Caveat (doodle labels), Inter (UI), JetBrains Mono (code).
+- **Fonts**: Inter (UI), JetBrains Mono (code).
 - **Theme (Warm light)**: cream paper `#FBF7F0`, ink `#2B2118`, terracotta `#D9653B`,
   with one soft colour per tool category.
 

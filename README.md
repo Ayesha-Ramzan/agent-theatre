@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="web/public/favicon.svg" width="72" alt="Agent Theatre doodle" />
+  <img src="web/public/favicon.svg" width="72" alt="Agent Theatre logo" />
 </p>
 
 <h1 align="center">Agent Theatre</h1>
 
-<p align="center"><b>See what your AI coding agent does behind the terminal, live, acted out on a sketchbook stage.</b></p>
+<p align="center"><b>See what your AI coding agent does behind the terminal, live, acted out in a small isometric office.</b></p>
 
 When you give Claude Code a prompt, the terminal shows you the result. It doesn't show the
 work that produced it: context loading, thinking, tool calls, skills, helper agents, retries,
 and token usage. **Agent Theatre** puts all of that on a stage in your browser while it happens.
 
-- 🎭 **Stage**: the agent's pixel-art character walks between hand-drawn stations (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door…) and acts out each step, holding a prop for each kind of tool.
+- 🎭 **Stage**: the agent's pixel-art character walks between stations in an isometric office (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door, MCP servers…) and acts out each step, holding a prop for each kind of tool.
 - 👑 **Agent identity**: the stage always shows which agent is performing, with its name, maker and pixel face. Claude Code appears as a crowned terracotta creature. Each agent is one entry in `web/src/agents.ts`.
 - 🔁 **The agent loop**: Prompt → Context → Think → Act → Observe → … → Answer, with the current step lit up.
 - 📝 **Click to ask**: click any station for a sticky note about what happens there and when it was last used, or click the agent to hear, in its own words, what it is doing and how it works.
@@ -129,8 +129,8 @@ that produces the shared event model.
 ## Tech
 
 TypeScript end to end. The server is Node with plain `http` and `ws`, the only runtime
-dependency. The UI is React and Vite. All the Stage art is hand-written SVG: the sketchy "boiling
-line" look comes from an animated `feTurbulence` and `feDisplacementMap` filter, with no
+dependency. The UI is React and Vite. All the Stage art is hand-written SVG: the office is drawn with a small isometric projection
+helper (tiles, boxes and faces computed in code), with no
 image assets or animation libraries. Agent characters are pixel sprites defined as text
 grids and rendered as crisp SVG rects.
 
