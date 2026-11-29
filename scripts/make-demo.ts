@@ -63,7 +63,7 @@ push({
 push({ kind: 'turn_end', ms: ts - events[0].ts + 800 }, 800)
 
 const out = {
-  session: { id: 'demo', project: '~/my-react-app', title: 'Demo: add dark mode', updated: ts, size: 0, live: false },
+  session: { id: 'demo', agent: 'claude-code', project: '~/my-react-app', title: 'Demo: add dark mode', updated: ts, size: 0, live: false },
   events,
 }
 writeFileSync(new URL('../web/public/demo.json', import.meta.url), JSON.stringify(out))

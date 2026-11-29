@@ -47,6 +47,7 @@ export type EventKind = TheatreEvent['kind']
 
 export interface SessionInfo {
   id: string
+  agent: string // which coding agent wrote it, e.g. "claude-code"
   project: string // cwd of the session
   title: string
   updated: number

@@ -51,6 +51,7 @@ function describe(path: string, id: string, projectDir: string): SessionInfo {
   }
   const info: SessionInfo = {
     id,
+    agent: 'claude-code',
     project: cwd ? JSON.parse(`"${cwd}"`) : projectDir.replace(/-/g, '/'),
     title: title.slice(0, 120) || 'Untitled session',
     updated: st.mtimeMs,
