@@ -28,14 +28,22 @@ input → context and memory → model → security gate → tools → post-proc
 |---|---|
 | **Interactive Simulator** | Three presets, your own prompts, `/review`, `/compact`, `/rewind`, and an Approve / Deny permission gate. No setup. |
 | **Real Session Log** | Drop in `.jsonl` files from `~/.claude/projects/` (add sub-agent files too), or load the bundled sample. Parsed in your browser, never uploaded. |
+| **Live Session** | Follows the Claude Code session running right now, step by step, through the local server. |
 
-Both modes share play, pause, step, seek, reset and 1x / 2x speed, a CLI view beside the canvas,
+All modes share play, pause, step, seek, reset and 1x / 2x speed, a CLI view beside the canvas,
 a context window meter, and a node inspector with the payload and the security and performance role.
+
+- **What gets sent?** shows what travels in one API request: tool definitions, system prompt,
+  CLAUDE.md, memory and the skill list, the conversation so far, then your new prompt.
+- **Where the tokens go** totals the session up to the current step: context re-read by the
+  model on every request (and how much came from the prompt cache), model output, tool results by
+  type (estimated as characters / 4), and sub-agents.
+- **Recent moves** lists the last few decisions, so you can follow how one result leads to the next.
 
 **How accurate is it?** It is a simplified teaching model based on public documentation and what
 session logs show, not Anthropic's source code.
 
-- Context pieces light up one by one, but they are sent to the model together in one request.
+- Context pieces are assembled together into one request, as the canvas shows; the exact order inside it is simplified.
 - Logs don't record every stage. Permission checks are marked *inferred*; the sandbox is never claimed for log replays.
 - Hooks, the sandbox and MCP servers only apply if you have configured them.
 - The 80% compaction trigger is the simulator's rule; the real threshold can differ.
