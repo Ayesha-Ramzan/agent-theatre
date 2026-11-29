@@ -34,6 +34,10 @@ export interface Scene {
   skill?: { name: string; at: number }
   compacts: number
   turns: number
+  /** last few things the agent did, newest last */
+  recent: string[]
+  /** most recent use of each station */
+  last: Partial<Record<ToolCategory, { title: string; ts: number; ok?: boolean }>>
   lastTurnMs?: number
   current?: TheatreEvent
 }
@@ -54,6 +58,8 @@ export const emptyScene = (): Scene => ({
   helpers: {},
   compacts: 0,
   turns: 0,
+  recent: [],
+  last: {},
 })
 
 const toolNames = new Map<string, { category: ToolCategory; title: string }>()
@@ -120,13 +126,17 @@ export function apply(s: Scene, e: TheatreEvent): Scene {
         iteration: n.iteration + 1,
         mood: 'focus',
         bubble: short(e.title, 70),
+        recent: [...n.recent, e.title].slice(-4),
+        last: { ...n.last, [e.category]: { title: e.title, ts: e.ts } },
         skill: e.category === 'skill' ? { name: e.title.match(/"(.+)"/)?.[1] ?? 'skill', at: e.ts } : n.skill,
       }
     }
     case 'tool_result': {
       const t = toolNames.get(e.toolId)
+      const prev = t && n.last[t.category]
       return {
         ...n,
+        last: prev ? { ...n.last, [t!.category]: { ...prev, ok: e.ok } } : n.last,
         step: 'observe',
         errors: n.errors + (e.ok ? 0 : 1),
         mood: e.ok ? 'calm' : 'oops',

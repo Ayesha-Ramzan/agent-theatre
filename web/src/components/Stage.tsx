@@ -5,6 +5,7 @@ import { CATEGORY } from '../theme'
 import { skinFor } from '../agents'
 import { Prop } from './Props'
 import { PixelAgent, spriteHeight } from './PixelAgent'
+import { StationNote, AgentNote, type NoteTarget } from './Notes'
 
 const INK = '#2b2118'
 const W = 1000
@@ -143,12 +144,21 @@ function StationArt({ id, active }: { id: ToolCategory; active: boolean }) {
 
 const LABEL_Y: Partial<Record<ToolCategory, number>> = { read: 84, write: 72, terminal: 42, web: 70, skill: 52, agent: 74, plan: 72, ask: 74, mcp: 56 }
 
-function Station({ id, active }: { id: Exclude<Spot, 'center'>; active: boolean }) {
+function Station({ id, active, open, onOpen }: { id: Exclude<Spot, 'center'>; active: boolean; open: boolean; onOpen: () => void }) {
   if (id === 'other') return null // shares the toolbox with mcp
   const [x, y] = STATIONS[id].prop
   const label = id === 'mcp' ? 'Toolbox (MCP)' : CATEGORY[id].station
   return (
-    <g transform={`translate(${x},${y})`} className={`station ${active ? 'active' : ''}`}>
+    <g
+      transform={`translate(${x},${y})`}
+      className={`station clickable ${active ? 'active' : ''} ${open ? 'open' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`${label}: what happens here`}
+      onClick={(ev) => { ev.stopPropagation(); onOpen() }}
+      onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), onOpen())}
+    >
+      <circle r={88} fill="transparent" />
       {active && <circle r={92} fill={CATEGORY[id].soft} opacity={0.65} className="halo" />}
       <g filter="url(#sketch)">
         <StationArt id={id} active={active} />
@@ -186,6 +196,14 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   const prev = useRef<[number, number]>([x, y])
   const [walking, setWalking] = useState(false)
   const [facing, setFacing] = useState<1 | -1>(1)
+  const [note, setNote] = useState<NoteTarget | null>(null)
+  const toggle = (t: NoteTarget) => setNote((cur) => (cur === t ? null : t))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setNote(null)
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     const [px, py] = prev.current
@@ -208,10 +226,10 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   const flipBubble = (y - lift) / H < 0.04
 
   return (
-    <div className="stage">
+    <div className="stage" onClick={() => setNote(null)}>
       <Paper>
         {(Object.keys(STATIONS) as Exclude<Spot, 'center'>[]).map((id) => (
-          <Station key={id} id={id} active={scene.spot === id || (id === 'mcp' && scene.spot === 'other')} />
+          <Station key={id} id={id} active={scene.spot === id || (id === 'mcp' && scene.spot === 'other')} open={note === id} onOpen={() => toggle(id)} />
         ))}
 
         {/* the little rug where the doodle thinks */}
@@ -223,7 +241,16 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
           </g>
         ))}
 
-        <g className="mascot-pos" style={{ transform: `translate(${x}px, ${y}px)` }}>
+        <g
+          className={`mascot-pos clickable ${note === 'agent' ? 'open' : ''}`}
+          style={{ transform: `translate(${x}px, ${y}px)` }}
+          role="button"
+          tabIndex={0}
+          aria-label={`${skin.name}: how I am working`}
+          onClick={(ev) => { ev.stopPropagation(); toggle('agent') }}
+          onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), toggle('agent'))}
+        >
+          <rect x={-62} y={-spriteHeight(skin) - 10} width={124} height={spriteHeight(skin) + 16} fill="transparent" />
           <PixelAgent skin={skin} scene={scene} walking={walking} facing={facing} />
           {(scene.step === 'act' || scene.step === 'observe') && (
             <g transform={`scale(${facing},1) translate(6,34)`} filter="url(#sketch)">
@@ -259,6 +286,10 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
           <span>{h.doing}</span>
         </div>
       ))}
+      {note && note !== 'agent' && (
+        <StationNote id={note} scene={scene} at={STATIONS[note].prop} w={W} h={H} onClose={() => setNote(null)} />
+      )}
+      {note === 'agent' && <AgentNote scene={scene} skin={skin} at={[x, y - spriteHeight(skin) / 2]} w={W} h={H} onClose={() => setNote(null)} />}
     </div>
   )
 }
