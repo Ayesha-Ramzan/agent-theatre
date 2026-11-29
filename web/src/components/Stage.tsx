@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ToolCategory } from '../../../shared/events'
 import type { Scene, Spot } from '../scene'
 import { CATEGORY } from '../theme'
-import { Mascot, MiniHelper } from './Mascot'
+import { skinFor } from '../agents'
+import { Prop } from './Props'
+import { PixelAgent, spriteHeight } from './PixelAgent'
 
 const INK = '#2b2118'
 const W = 1000
@@ -178,7 +180,8 @@ function Paper({ children }: { children: ReactNode }) {
   )
 }
 
-export function Stage({ scene }: { scene: Scene }) {
+export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
+  const skin = skinFor(agentId)
   const [x, y] = scene.spot === 'center' ? CENTER : STATIONS[scene.spot].stand
   const prev = useRef<[number, number]>([x, y])
   const [walking, setWalking] = useState(false)
@@ -201,8 +204,8 @@ export function Stage({ scene }: { scene: Scene }) {
     .filter((h) => now - h.last < 12_000)
     .slice(-3)
   const skillFresh = scene.skill && now - scene.skill.at < 5_000 && scene.step === 'act' && scene.category === 'skill'
-  const bubbleTop = (y - 150) / H
-  const flipBubble = bubbleTop < 0.04
+  const lift = spriteHeight(skin) + 30
+  const flipBubble = (y - lift) / H < 0.04
 
   return (
     <div className="stage">
@@ -216,16 +219,17 @@ export function Stage({ scene }: { scene: Scene }) {
 
         {helpers.map((h, i) => (
           <g key={h.id} className="helper-in" style={{ transform: `translate(${790 - i * 46}px, ${372 - i * 4}px)` }}>
-            <g filter="url(#sketch)">
-              <MiniHelper color={['#f19aa6', '#7ec4cf', '#f6c453'][i % 3]} />
-            </g>
+            <PixelAgent skin={skin} px={3.6} crown={false} walking />
           </g>
         ))}
 
         <g className="mascot-pos" style={{ transform: `translate(${x}px, ${y}px)` }}>
-          <g filter="url(#sketch)">
-            <Mascot scene={scene} walking={walking} facing={facing} />
-          </g>
+          <PixelAgent skin={skin} scene={scene} walking={walking} facing={facing} />
+          {(scene.step === 'act' || scene.step === 'observe') && (
+            <g transform={`scale(${facing},1) translate(6,34)`} filter="url(#sketch)">
+              <Prop category={scene.category} thinking={false} />
+            </g>
+          )}
         </g>
 
         {skillFresh && (
@@ -242,7 +246,7 @@ export function Stage({ scene }: { scene: Scene }) {
 
       <div
         className={`bubble ${flipBubble ? 'below' : ''} mood-${scene.mood}`}
-        style={{ left: `${(x / W) * 100}%`, top: `${((flipBubble ? y + 20 : y - 150) / H) * 100}%` }}
+        style={{ left: `${(x / W) * 100}%`, top: `${((flipBubble ? y + 20 : y - lift) / H) * 100}%` }}
         key={scene.bubble}
       >
         {scene.bubble}
@@ -250,7 +254,8 @@ export function Stage({ scene }: { scene: Scene }) {
 
       {helpers.map((h, i) => (
         <div key={h.id} className="helper-note" style={{ left: `${((790 - i * 46) / W) * 100}%`, top: `${((300 - i * 58) / H) * 100}%` }}>
-          <b>{h.label}</b>
+          <b>{skin.name} helper · {h.type ?? 'subagent'}</b>
+          <i>{h.label}</i>
           <span>{h.doing}</span>
         </div>
       ))}

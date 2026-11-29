@@ -2,12 +2,15 @@ import { useState } from 'react'
 import type { TheatreEvent } from '../../shared/events'
 import { Details, Explainer, LoopDiagram, Stats, Timeline, TopBar } from './components/Panels'
 import { Stage } from './components/Stage'
+import { AgentFace } from './components/PixelAgent'
+import { skinFor } from './agents'
 import { useTheatre } from './useTheatre'
 
 export default function App() {
   const t = useTheatre()
   const [selected, setSelected] = useState<TheatreEvent | null>(null)
   const { scene } = t
+  const skin = skinFor(t.session?.agent)
 
   return (
     <div className="app">
@@ -37,11 +40,19 @@ export default function App() {
       <main className="layout">
         <div className="main-col">
           <div className="task">
+            <div className="performer" style={{ ['--c' as string]: skin.color, ['--cs' as string]: skin.soft }} title={`Agent: ${skin.name} by ${skin.maker}`}>
+              <AgentFace skin={skin} size={38} />
+              <div>
+                <span>now performing</span>
+                <b>{skin.name}</b>
+                <small>by {skin.maker}</small>
+              </div>
+            </div>
             <span className="task-label">{t.mode === 'demo' ? 'Demo task' : 'Task'}</span>
-            <p>{scene.prompt || (t.session ? `Watching “${t.session.title}”. Waiting for the next prompt…` : 'Waiting for Claude Code…')}</p>
+            <p>{scene.prompt || (t.session ? `Watching “${t.session.title}”. Waiting for the next prompt…` : `Waiting for ${skin.name}…`)}</p>
             {t.mode === 'live' && !t.connected && <span className="warn">server offline: run `npx agent-theatre`</span>}
           </div>
-          <Stage scene={scene} />
+          <Stage scene={scene} agentId={t.session?.agent} />
         </div>
         <aside className="side-col">
           <LoopDiagram scene={scene} />
