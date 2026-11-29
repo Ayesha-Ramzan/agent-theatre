@@ -72,12 +72,12 @@ Every event carries `ts`, `session`, and `agent` (`main` or a subagent id).
 
 - **Server**: Node 22 and TypeScript. Only one runtime dependency (`ws`), with polling
   tail and the built-in `http` module.
-- **Web**: React 19, Vite and TypeScript. The mascot and stations are hand-made SVG.
-  A "boiling line" sketch effect comes from SVG `feTurbulence` and `feDisplacementMap`.
-  CSS animations, no animation library.
+- **Web**: React 19, Vite and TypeScript. The stage is an isometric office drawn in SVG
+  from a small projection helper; agents are pixel sprites. The Stage view uses CSS
+  animations only; the architecture view adds Tailwind, React Flow and Framer Motion.
 - **Fonts**: Inter (UI), JetBrains Mono (code).
-- **Theme (Warm light)**: cream paper `#FBF7F0`, ink `#2B2118`, terracotta `#D9653B`,
-  with one soft colour per tool category.
+- **Theme (light)**: background `#F6F7F9`, white surfaces, ink `#111827`, terracotta
+  accent `#C2552D`, with one colour per tool category.
 
 ## 6. Milestones
 
