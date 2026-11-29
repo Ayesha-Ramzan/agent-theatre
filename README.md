@@ -13,6 +13,7 @@ and token usage. **Agent Theatre** puts all of that on a stage in your browser w
 - 🎭 **Stage**: the agent's pixel-art character walks between hand-drawn stations (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door…) and acts out each step, holding a prop for each kind of tool.
 - 👑 **Agent identity**: the stage always shows which agent is performing, with its name, maker and pixel face. Claude Code appears as a crowned terracotta creature. Each agent is one entry in `web/src/agents.ts`.
 - 🔁 **The agent loop**: Prompt → Context → Think → Act → Observe → … → Answer, with the current step lit up.
+- 📝 **Click to ask**: click any station for a sticky note about what happens there and when it was last used, or click the agent to hear, in its own words, what it is doing and how it works.
 - 💡 **What's happening?**: a plain-language explanation of every step, written for people learning how AI agents work.
 - 🧑‍🤝‍🧑 **Subagents and skills**: mini versions of the agent appear at the Helper door with their own tasks, and skill cards fly out of the box when one is loaded.
 - 📊 **Backstage numbers**: context-window meter, tool usage by type, tokens written, and errors recovered.
