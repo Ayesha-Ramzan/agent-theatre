@@ -62,7 +62,7 @@ export function Prop({ category, thinking }: { category?: ToolCategory; thinking
       )
     case 'ask':
       return (
-        <text x={50} y={-70} fontFamily="Caveat, cursive" fontSize={42} fontWeight={700} fill="#e08e2b" stroke={INK} strokeWidth={1}>
+        <text x={50} y={-70} fontFamily="Inter, sans-serif" fontSize={42} fontWeight={700} fill="#e08e2b" stroke={INK} strokeWidth={1}>
           ?
         </text>
       )

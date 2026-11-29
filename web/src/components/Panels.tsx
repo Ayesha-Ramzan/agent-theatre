@@ -301,17 +301,14 @@ export function TopBar(props: {
   return (
     <header className="topbar">
       <div className="brand">
-        <svg viewBox="-40 -140 80 145" width="30" height="40" aria-hidden>
-          <path d="M-35,-42 C-37,-82 -20,-100 0,-100 C22,-100 37,-82 35,-44 C34,-22 20,-14 0,-14 C-20,-14 -34,-22 -35,-42 Z" fill="#fff3e6" stroke="#2b2118" strokeWidth="6" />
-          <path d="M-31,-34 Q0,-24 31,-36 L30,-26 Q0,-15 -30,-24 Z" fill="#d9653b" stroke="#2b2118" strokeWidth="4" />
-          <ellipse cx={-11} cy={-64} rx={5} ry={8} fill="#2b2118" />
-          <ellipse cx={11} cy={-64} rx={5} ry={8} fill="#2b2118" />
-          <path d="M0,-100 C3,-110 -6,-116 2,-126" fill="none" stroke="#2b2118" strokeWidth="5" />
-          <circle cx={2} cy={-128} r={8} fill="#f6c453" stroke="#2b2118" strokeWidth="4" />
+        <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden>
+          <polygon points="16,3 29,10 16,17 3,10" fill="#e9895f" />
+          <polygon points="3,10 16,17 16,30 3,23" fill="#c2552d" />
+          <polygon points="29,10 16,17 16,30 29,23" fill="#9c4322" />
         </svg>
         <div>
           <strong>Agent Theatre</strong>
-          <span>see what Claude Code does backstage</span>
+          <span>an office view of what your agent does</span>
         </div>
       </div>
 

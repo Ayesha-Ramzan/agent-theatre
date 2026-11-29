@@ -34,7 +34,7 @@ function place([x, y]: [number, number], w: number, h: number) {
   return {
     left: `${(x / w) * 100}%`,
     top: `${Math.min(Math.max((y / h) * 100, 4), 62)}%`,
-    transform: right ? 'translate(70px, -30%) rotate(-1.2deg)' : 'translate(calc(-100% - 70px), -30%) rotate(1.2deg)',
+    transform: right ? 'translate(60px, -30%)' : 'translate(calc(-100% - 60px), -30%)',
   }
 }
 

@@ -1,199 +1,286 @@
+// Isometric office: flat 3D stations along two walls, soft shadows, and the
+// agent's pixel character walking between them.
+
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ToolCategory } from '../../../shared/events'
+import { skinFor } from '../agents'
 import type { Scene, Spot } from '../scene'
 import { CATEGORY } from '../theme'
-import { skinFor } from '../agents'
-import { Prop } from './Props'
+import { AgentNote, StationNote, type NoteTarget } from './Notes'
 import { PixelAgent, spriteHeight } from './PixelAgent'
-import { StationNote, AgentNote, type NoteTarget } from './Notes'
+import { Prop } from './Props'
 
-const INK = '#2b2118'
 const W = 1000
 const H = 560
+const TW = 118 // tile width on screen
+const TH = 59 // tile height on screen
+const N = 7 // floor is N x N tiles
+const O = { x: 500, y: 124 } // screen position of the back corner
+const WALL = 118
 
-// where each station's prop is drawn, and where the doodle stands to use it
-const STATIONS: Record<Exclude<Spot, 'center'>, { prop: [number, number]; stand: [number, number] }> = {
-  read: { prop: [115, 175], stand: [235, 250] },
-  plan: { prop: [320, 100], stand: [345, 250] },
-  skill: { prop: [500, 92], stand: [500, 245] },
-  ask: { prop: [680, 100], stand: [655, 250] },
-  web: { prop: [885, 175], stand: [765, 250] },
-  write: { prop: [120, 440], stand: [245, 455] },
-  mcp: { prop: [330, 470], stand: [390, 470] },
-  other: { prop: [330, 470], stand: [390, 470] },
-  terminal: { prop: [585, 470], stand: [480, 470] },
-  agent: { prop: [885, 430], stand: [760, 455] },
-}
-const CENTER: [number, number] = [500, 370]
+type Pt = [number, number]
+type StationId = Exclude<Spot, 'center' | 'other'>
 
-const s = { stroke: INK, strokeWidth: 2.6, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const }
+/** floor coordinates (gx, gy) and height z → screen point */
+const S = (gx: number, gy: number, z = 0): Pt => [O.x + ((gx - gy) * TW) / 2, O.y + ((gx + gy) * TH) / 2 - z]
+const pts = (...p: Pt[]) => p.map((q) => q.join(',')).join(' ')
 
-function StationArt({ id, active }: { id: ToolCategory; active: boolean }) {
-  const c = CATEGORY[id]
-  const fill = active ? c.soft : '#fffdf8'
-  const strong = active ? c.color : '#d8cdbd'
-  switch (id) {
-    case 'read':
-      return (
-        <g>
-          <rect x={-62} y={-78} width={124} height={140} rx={4} fill={fill} {...s} />
-          <path d="M-62,-30 L62,-30 M-62,18 L62,18" {...s} />
-          {[-54, -40, -27, -12, 4, 18, 34].map((x, i) => (
-            <rect key={i} x={x} y={-74 + (i % 3) * 4} width={12} height={40 - (i % 3) * 4} fill={i % 2 ? strong : '#fffdf8'} {...s} strokeWidth={2} />
-          ))}
-          {[-52, -36, -20, 10, 26, 42].map((x, i) => (
-            <rect key={`b${i}`} x={x} y={-26 + (i % 2) * 6} width={13} height={40 - (i % 2) * 6} fill={i % 2 ? '#fffdf8' : strong} {...s} strokeWidth={2} />
-          ))}
-          <path d="M-48,58 L-48,62 M48,58 L48,62" {...s} />
-        </g>
-      )
-    case 'write':
-      return (
-        <g>
-          <path d="M-72,-6 L72,-6 L66,6 L-66,6 Z" fill={fill} {...s} />
-          <path d="M-58,6 L-62,52 M58,6 L62,52 M-40,6 L-42,40 M40,6 L42,40" {...s} />
-          <path d="M-40,-6 L-30,-34 L16,-30 L8,-6" fill="#fffdf8" {...s} />
-          <path d="M-28,-24 L4,-22 M-30,-16 L0,-14" {...s} strokeWidth={1.6} />
-          <g transform="translate(36,-20) rotate(60)">
-            <rect x={-3} y={-18} width={6} height={28} fill={active ? '#f6c453' : '#fffdf8'} {...s} strokeWidth={2} />
-          </g>
-        </g>
-      )
-    case 'terminal':
-      return (
-        <g>
-          <rect x={-54} y={-82} width={108} height={70} rx={6} fill={active ? INK : '#fffdf8'} {...s} />
-          <text x={-42} y={-52} fontFamily="JetBrains Mono, monospace" fontSize={15} fill={active ? '#7ee2a8' : '#b9ad9c'}>
-            {'$ _'}
-          </text>
-          <path d="M-36,-36 L10,-36 M-36,-26 L-4,-26" stroke={active ? '#7ee2a8' : '#d8cdbd'} strokeWidth={3} strokeLinecap="round" />
-          <path d="M-8,-12 L-12,4 L12,4 L8,-12" fill="#fffdf8" {...s} />
-          <rect x={-46} y={6} width={92} height={14} rx={3} fill={fill} {...s} />
-        </g>
-      )
-    case 'web':
-      return (
-        <g>
-          <rect x={-58} y={-62} width={116} height={110} rx={4} fill={active ? '#e9e2f8' : '#f4fbff'} {...s} />
-          <path d="M0,-62 L0,48 M-58,-6 L58,-6" {...s} />
-          <path d="M-46,-30 q6,-10 16,-4 q8,-8 16,2 q8,0 6,8 h-38 q-6,-2 0,-6" fill="#fff" {...s} strokeWidth={2} />
-          <circle cx={30} cy={22} r={16} fill={active ? c.color : '#fffdf8'} {...s} />
-          <path d="M14,22 L46,22 M30,6 Q20,22 30,38 Q40,22 30,6" fill="none" {...s} strokeWidth={1.8} />
-          <path d="M-66,48 L66,48" {...s} strokeWidth={4} />
-        </g>
-      )
-    case 'skill':
-      return (
-        <g>
-          {[-20, 0, 20].map((r, i) => (
-            <g key={i} transform={`translate(${(i - 1) * 22},-34) rotate(${r})`} className={active ? 'card-wiggle' : ''}>
-              <rect x={-14} y={-22} width={28} height={40} rx={3} fill={i === 1 ? (active ? '#f6ecc8' : '#fffdf8') : '#fffdf8'} {...s} strokeWidth={2.2} />
-              <path d="M0,-8 L3,-2 L9,-1 L4,3 L6,9 L0,5 L-6,9 L-4,3 L-9,-1 L-3,-2 Z" fill={active ? '#e0b83a' : '#e9dfcf'} stroke={INK} strokeWidth={1.4} />
-            </g>
-          ))}
-          <path d="M-56,-20 L56,-20 L48,30 L-48,30 Z" fill={fill} {...s} />
-          <path d="M-56,-20 L-70,-34 M56,-20 L70,-34" {...s} />
-        </g>
-      )
-    case 'agent':
-      return (
-        <g>
-          <path d="M-42,52 L-42,-74 Q0,-92 42,-74 L42,52" fill={fill} {...s} />
-          <rect x={-30} y={-58} width={60} height={42} rx={3} fill="none" {...s} strokeWidth={1.8} />
-          <rect x={-30} y={-6} width={60} height={44} rx={3} fill="none" {...s} strokeWidth={1.8} />
-          <circle cx={30} cy={-2} r={4} fill={strong} {...s} strokeWidth={2} />
-          <path d="M-60,52 L60,52" {...s} strokeWidth={4} />
-        </g>
-      )
-    case 'plan':
-      return (
-        <g>
-          <path d="M-30,50 L-14,-10 M30,50 L14,-10 M0,52 L0,-10" {...s} />
-          <rect x={-50} y={-64} width={100} height={66} rx={4} fill={fill} {...s} />
-          {[0, 1, 2].map((i) => (
-            <g key={i} transform={`translate(-38,${-48 + i * 18})`}>
-              <rect x={0} y={-6} width={11} height={11} rx={2} fill="#fffdf8" {...s} strokeWidth={1.8} />
-              {i < 2 && <path d="M2,0 l3,3 l6,-8" fill="none" stroke={active ? c.color : INK} strokeWidth={2.4} strokeLinecap="round" />}
-              <path d="M18,0 L66,0" {...s} strokeWidth={1.8} />
-            </g>
-          ))}
-        </g>
-      )
-    case 'ask':
-      return (
-        <g>
-          <path d="M0,52 L0,-30" {...s} strokeWidth={4} />
-          <circle cx={0} cy={-56} r={30} fill={fill} {...s} />
-          <text x={0} y={-42} textAnchor="middle" fontFamily="Caveat, cursive" fontWeight={700} fontSize={44} fill={active ? c.color : '#b9ad9c'}>
-            ?
-          </text>
-          <path d="M-20,52 L20,52" {...s} strokeWidth={4} />
-        </g>
-      )
-    default:
-      return (
-        <g>
-          <path d="M-46,-14 L46,-14 L42,34 L-42,34 Z" fill={fill} {...s} />
-          <path d="M-18,-14 L-18,-30 L18,-30 L18,-14" fill="none" {...s} strokeWidth={3} />
-          <path d="M-46,4 L46,4" {...s} />
-          <rect x={-6} y={-2} width={12} height={10} rx={2} fill={strong} {...s} strokeWidth={2} />
-        </g>
-      )
-  }
+function shade(hex: string, amt: number) {
+  const n = parseInt(hex.slice(1), 16)
+  const f = (c: number) => Math.max(0, Math.min(255, Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt))))
+  const r = f(n >> 16), g = f((n >> 8) & 255), b = f(n & 255)
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`
 }
 
-const LABEL_Y: Partial<Record<ToolCategory, number>> = { read: 84, write: 72, terminal: 42, web: 70, skill: 52, agent: 74, plan: 72, ask: 74, mcp: 56 }
-
-function Station({ id, active, open, onOpen }: { id: Exclude<Spot, 'center'>; active: boolean; open: boolean; onOpen: () => void }) {
-  if (id === 'other') return null // shares the toolbox with mcp
-  const [x, y] = STATIONS[id].prop
-  const label = id === 'mcp' ? 'Toolbox (MCP)' : CATEGORY[id].station
+/** a box on the floor: top + the two faces that point at the viewer */
+function Box({ x, y, w, d, h, z = 0, color, stroke = 'rgb(15 23 42 / 0.10)' }: { x: number; y: number; w: number; d: number; h: number; z?: number; color: string; stroke?: string }) {
+  const b = [S(x, y, z), S(x + w, y, z), S(x + w, y + d, z), S(x, y + d, z)]
+  const t = [S(x, y, z + h), S(x + w, y, z + h), S(x + w, y + d, z + h), S(x, y + d, z + h)]
   return (
-    <g
-      transform={`translate(${x},${y})`}
-      className={`station clickable ${active ? 'active' : ''} ${open ? 'open' : ''}`}
-      role="button"
-      tabIndex={0}
-      aria-label={`${label}: what happens here`}
-      onClick={(ev) => { ev.stopPropagation(); onOpen() }}
-      onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), onOpen())}
-    >
-      <circle r={88} fill="transparent" />
-      {active && <circle r={92} fill={CATEGORY[id].soft} opacity={0.65} className="halo" />}
-      <g filter="url(#sketch)">
-        <StationArt id={id} active={active} />
-      </g>
-      <text y={LABEL_Y[id] ?? 70} textAnchor="middle" className="station-label" fill={active ? CATEGORY[id].color : '#8a7a66'}>
-        {label}
-      </text>
+    <g stroke={stroke} strokeWidth={1} strokeLinejoin="round">
+      <polygon points={pts(b[3], b[2], t[2], t[3])} fill={shade(color, -0.06)} />
+      <polygon points={pts(b[2], b[1], t[1], t[2])} fill={shade(color, -0.18)} />
+      <polygon points={pts(...t)} fill={shade(color, 0.22)} />
     </g>
   )
 }
 
-function Paper({ children }: { children: ReactNode }) {
+/** a flat rectangle on the plane x = const (faces +x) */
+const QuadX = ({ x, y0, y1, z0, z1, fill, stroke }: { x: number; y0: number; y1: number; z0: number; z1: number; fill: string; stroke?: string }) => (
+  <polygon points={pts(S(x, y0, z0), S(x, y1, z0), S(x, y1, z1), S(x, y0, z1))} fill={fill} stroke={stroke} strokeWidth={stroke ? 1 : 0} />
+)
+/** a flat rectangle on the plane y = const (faces +y) */
+const QuadY = ({ y, x0, x1, z0, z1, fill, stroke }: { y: number; x0: number; x1: number; z0: number; z1: number; fill: string; stroke?: string }) => (
+  <polygon points={pts(S(x0, y, z0), S(x1, y, z0), S(x1, y, z1), S(x0, y, z1))} fill={fill} stroke={stroke} strokeWidth={stroke ? 1 : 0} />
+)
+
+const Shadow = ({ x, y, w, d }: { x: number; y: number; w: number; d: number }) => (
+  <polygon points={pts(S(x - 0.05, y + 0.1), S(x + w + 0.15, y + 0.1), S(x + w + 0.15, y + d + 0.2), S(x - 0.05, y + d + 0.2))} fill="#0f172a" opacity={0.07} filter="url(#soft)" />
+)
+
+interface StationDef {
+  /** footprint, used for shadow and depth */
+  x: number
+  y: number
+  w: number
+  d: number
+  /** where the agent stands to use it */
+  stand: Pt
+  /** label anchor (floor coords + height) */
+  label: [number, number, number]
+  art: (c: { color: string; soft: string; active: boolean }) => ReactNode
+}
+
+const NEUTRAL = '#d8dde6'
+const WOOD = '#d9b48f'
+
+const STATIONS: Record<StationId, StationDef> = {
+  skill: {
+    x: 0.35, y: 0.35, w: 1.05, d: 1.05, stand: [1.95, 1.95], label: [1.15, 1.15, 62],
+    art: ({ color, active }) => (
+      <>
+        {[0.55, 0.8, 1.05].map((gx, i) => (
+          <g key={i} className={active ? 'iso-bob' : ''} style={{ animationDelay: `${i * 0.15}s` }}>
+            <Box x={gx} y={0.6} w={0.12} d={0.55} h={34 + i * 6} z={34} color="#ffffff" />
+            <QuadY y={1.15} x0={gx} x1={gx + 0.12} z0={50 + i * 6} z1={60 + i * 6} fill={color} />
+          </g>
+        ))}
+        <Box x={0.35} y={0.35} w={1.05} d={1.05} h={38} color={shade(color, 0.35)} />
+        <QuadY y={1.4} x0={0.45} x1={1.3} z0={14} z1={22} fill={shade(color, -0.1)} />
+      </>
+    ),
+  },
+  read: {
+    x: 0.3, y: 1.7, w: 0.6, d: 1.45, stand: [1.65, 2.45], label: [0.6, 2.4, 132],
+    art: ({ color }) => (
+      <>
+        <Box x={0.3} y={1.7} w={0.6} d={1.45} h={118} color="#f4f1ec" />
+        {[0, 1, 2].map((row) => (
+          <g key={row}>
+            <QuadX x={0.9} y0={1.78} y1={3.07} z0={10 + row * 36} z1={40 + row * 36} fill="#e7e1d8" />
+            {Array.from({ length: 9 }, (_, i) => {
+              const y0 = 1.82 + i * 0.138
+              const tall = [26, 22, 28, 24, 27, 20, 25, 28, 23][(i + row * 3) % 9]
+              const tones = [color, shade(color, 0.45), '#94a3b8', shade(color, -0.2), '#e2b04a']
+              return <QuadX key={i} x={0.905} y0={y0} y1={y0 + 0.11} z0={12 + row * 36} z1={12 + row * 36 + tall} fill={tones[(i + row) % tones.length]} />
+            })}
+          </g>
+        ))}
+      </>
+    ),
+  },
+  plan: {
+    x: 0.3, y: 3.55, w: 0.25, d: 1.25, stand: [1.55, 4.15], label: [0.45, 4.15, 120],
+    art: ({ color }) => (
+      <>
+        <Box x={0.38} y={3.65} w={0.06} d={0.06} h={48} color={NEUTRAL} />
+        <Box x={0.38} y={4.65} w={0.06} d={0.06} h={48} color={NEUTRAL} />
+        <Box x={0.3} y={3.55} w={0.12} d={1.25} h={62} z={44} color="#ffffff" />
+        {[0, 1, 2].map((i) => (
+          <g key={i}>
+            <QuadX x={0.425} y0={3.72} y1={3.86} z0={88 - i * 17} z1={96 - i * 17} fill={i < 2 ? color : '#e5e7eb'} />
+            <QuadX x={0.425} y0={3.95} y1={4.6 - i * 0.12} z0={90 - i * 17} z1={94 - i * 17} fill="#cbd5e1" />
+          </g>
+        ))}
+      </>
+    ),
+  },
+  write: {
+    x: 0.3, y: 5.05, w: 0.95, d: 1.55, stand: [1.95, 5.85], label: [0.8, 5.8, 74],
+    art: ({ color }) => (
+      <>
+        {[[0.35, 5.1], [1.12, 5.1], [0.35, 6.48], [1.12, 6.48]].map(([x, y], i) => (
+          <Box key={i} x={x} y={y} w={0.08} d={0.08} h={36} color={shade(WOOD, -0.2)} />
+        ))}
+        <Box x={0.3} y={5.05} w={0.95} d={1.55} h={8} z={36} color={WOOD} />
+        <polygon points={pts(S(0.5, 5.3, 44.5), S(1.0, 5.25, 44.5), S(1.05, 5.95, 44.5), S(0.55, 6.0, 44.5))} fill="#fff" stroke="#e2e8f0" />
+        {[0, 1, 2].map((i) => (
+          <polyline key={i} points={pts(S(0.62 + i * 0.1, 5.4, 45), S(0.66 + i * 0.1, 5.85, 45))} stroke="#cbd5e1" strokeWidth={1.5} />
+        ))}
+        <Box x={0.75} y={6.15} w={0.38} d={0.06} h={5} z={44} color={color} />
+      </>
+    ),
+  },
+  ask: {
+    x: 1.8, y: 0.3, w: 0.5, d: 0.25, stand: [2.1, 1.45], label: [2.25, 0.45, 132],
+    art: ({ color }) => (
+      <>
+        <Box x={2.0} y={0.35} w={0.08} d={0.08} h={78} color={NEUTRAL} />
+        <polygon points={pts(S(2.04, 0.48, 118), S(2.4, 0.48, 96), S(2.04, 0.48, 74), S(1.68, 0.48, 96))} fill={color} stroke={shade(color, -0.25)} />
+        <text {...textAt(S(2.04, 0.48, 96))} className="iso-glyph">?</text>
+      </>
+    ),
+  },
+  web: {
+    x: 2.85, y: 0.05, w: 1.5, d: 0.55, stand: [3.6, 1.5], label: [3.6, 0.1, 116],
+    art: ({ color }) => (
+      <>
+        <QuadY y={0.03} x0={2.85} x1={4.35} z0={34} z1={104} fill="#ffffff" stroke="#cbd5e1" />
+        <QuadY y={0.04} x0={2.95} x1={4.25} z0={40} z1={98} fill="#dbeafe" />
+        <QuadY y={0.05} x0={3.58} x1={3.62} z0={40} z1={98} fill="#ffffff" />
+        <QuadY y={0.05} x0={2.95} x1={4.25} z0={67} z1={70} fill="#ffffff" />
+        <Box x={3.35} y={0.25} w={0.45} d={0.35} h={26} color={NEUTRAL} />
+        <circle cx={S(3.58, 0.42, 48)[0]} cy={S(3.58, 0.42, 48)[1]} r={19} fill={color} stroke={shade(color, -0.25)} />
+        <ellipse cx={S(3.58, 0.42, 48)[0]} cy={S(3.58, 0.42, 48)[1]} rx={8} ry={19} fill="none" stroke="#fff" strokeOpacity={0.7} />
+        <line x1={S(3.58, 0.42, 48)[0] - 19} y1={S(3.58, 0.42, 48)[1]} x2={S(3.58, 0.42, 48)[0] + 19} y2={S(3.58, 0.42, 48)[1]} stroke="#fff" strokeOpacity={0.7} />
+      </>
+    ),
+  },
+  terminal: {
+    x: 4.65, y: 0.3, w: 1.4, d: 0.8, stand: [5.35, 1.85], label: [5.35, 0.6, 124],
+    art: ({ active }) => (
+      <>
+        {[[4.7, 0.35], [5.92, 0.35], [4.7, 0.98], [5.92, 0.98]].map(([x, y], i) => (
+          <Box key={i} x={x} y={y} w={0.08} d={0.08} h={36} color="#94a3b8" />
+        ))}
+        <Box x={4.65} y={0.3} w={1.4} d={0.8} h={8} z={36} color="#e2e8f0" />
+        <Box x={5.3} y={0.5} w={0.12} d={0.12} h={16} z={44} color="#64748b" />
+        <Box x={4.85} y={0.45} w={1.0} d={0.1} h={52} z={58} color="#334155" />
+        <QuadY y={0.56} x0={4.9} x1={5.8} z0={63} z1={105} fill={active ? '#0b1220' : '#1e293b'} />
+        {[0, 1, 2].map((i) => (
+          <QuadY key={i} y={0.565} x0={4.98} x1={5.25 + (i === 1 ? 0.3 : 0.15)} z0={94 - i * 10} z1={98 - i * 10} fill={i === 0 ? '#4ade80' : '#94a3b8'} />
+        ))}
+        {active && <QuadY y={0.565} x0={4.98} x1={5.06} z0={64} z1={70} fill="#4ade80" />}
+        <Box x={4.95} y={0.78} w={0.75} d={0.22} h={3} z={44} color="#cbd5e1" />
+      </>
+    ),
+  },
+  agent: {
+    x: 6.1, y: 0.02, w: 0.85, d: 0.1, stand: [6.5, 1.4], label: [6.5, 0.05, 132],
+    art: ({ color }) => (
+      <>
+        <QuadY y={0.03} x0={6.1} x1={6.95} z0={0} z1={112} fill={shade(color, -0.15)} />
+        <QuadY y={0.05} x0={6.18} x1={6.87} z0={0} z1={104} fill={shade(color, 0.45)} />
+        <QuadY y={0.06} x0={6.26} x1={6.79} z0={60} z1={96} fill={shade(color, 0.3)} />
+        <QuadY y={0.06} x0={6.26} x1={6.79} z0={10} z1={52} fill={shade(color, 0.3)} />
+        <circle cx={S(6.76, 0.06, 54)[0]} cy={S(6.76, 0.06, 54)[1]} r={3.5} fill="#e2b04a" />
+      </>
+    ),
+  },
+  mcp: {
+    x: 5.5, y: 5.35, w: 0.75, d: 0.75, stand: [6.35, 6.6], label: [5.88, 5.72, 116],
+    art: ({ color, active }) => (
+      <>
+        <Box x={5.5} y={5.35} w={0.75} d={0.75} h={98} color="#475569" />
+        {[0, 1, 2, 3].map((i) => (
+          <g key={i}>
+            <QuadY y={6.105} x0={5.56} x1={6.19} z0={12 + i * 22} z1={28 + i * 22} fill="#334155" />
+            <circle cx={S(5.66, 6.105, 20 + i * 22)[0]} cy={S(5.66, 6.105, 20 + i * 22)[1]} r={2.4} fill={active && i % 2 === 0 ? '#4ade80' : color} className={active ? 'iso-blink' : ''} style={{ animationDelay: `${i * 0.2}s` }} />
+          </g>
+        ))}
+      </>
+    ),
+  },
+}
+
+function textAt([x, y]: Pt) {
+  return { x, y: y + 7, textAnchor: 'middle' as const }
+}
+
+const ORDER = Object.keys(STATIONS) as StationId[]
+const depth = (d: StationDef) => d.x + d.w + d.y + d.d
+const CENTER: Pt = [3.6, 3.6]
+const HELPER_SPOTS: Pt[] = [[6.0, 2.3], [5.5, 2.75], [5.0, 3.2]]
+
+function Tile({ gx, gy, fill, className }: { gx: number; gy: number; fill: string; className?: string }) {
+  return <polygon className={className} points={pts(S(gx, gy), S(gx + 1, gy), S(gx + 1, gy + 1), S(gx, gy + 1))} fill={fill} />
+}
+
+/** soft highlight under a floor point */
+function Glow({ at, color }: { at: Pt; color: string }) {
+  const [gx, gy] = at
+  return <polygon className="iso-glow" points={pts(S(gx - 0.8, gy - 0.8), S(gx + 0.8, gy - 0.8), S(gx + 0.8, gy + 0.8), S(gx - 0.8, gy + 0.8))} fill={color} />
+}
+
+function Room({ children }: { children: ReactNode }) {
+  const tiles = []
+  for (let gx = 0; gx < N; gx++) for (let gy = 0; gy < N; gy++) tiles.push(<Tile key={`${gx}-${gy}`} gx={gx} gy={gy} fill={(gx + gy) % 2 ? '#f3f5f8' : '#fafbfc'} />)
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="stage-svg" role="img" aria-label="Agent Theatre stage">
+    <svg viewBox={`0 0 ${W} ${H}`} className="stage-svg" role="img" aria-label="Agent Theatre office">
       <defs>
-        <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-          <path d="M28,0 L0,0 0,28" fill="none" stroke="#efe5d4" strokeWidth="1" />
-        </pattern>
-        <filter id="sketch" x="-10%" y="-10%" width="120%" height="120%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="1">
-            <animate attributeName="seed" values="1;4;7;10" dur="0.9s" repeatCount="indefinite" calcMode="discrete" />
-          </feTurbulence>
-          <feDisplacementMap in="SourceGraphic" scale="2.6" />
+        <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="5" />
         </filter>
+        <linearGradient id="wall-l" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#eef1f6" />
+          <stop offset="1" stopColor="#e5e9f0" />
+        </linearGradient>
+        <linearGradient id="wall-r" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f5f7fa" />
+          <stop offset="1" stopColor="#edf0f5" />
+        </linearGradient>
       </defs>
-      <rect width={W} height={H} fill="url(#grid)" />
+      <polygon points={pts(S(0, 0), S(0, N), S(0, N, WALL), S(0, 0, WALL))} fill="url(#wall-l)" />
+      <polygon points={pts(S(0, 0), S(N, 0), S(N, 0, WALL), S(0, 0, WALL))} fill="url(#wall-r)" />
+      <polyline points={pts(S(0, N, WALL), S(0, 0, WALL), S(N, 0, WALL))} fill="none" stroke="#dfe3ea" strokeWidth={2} />
+      <g stroke="#e8ebf0" strokeWidth={1}>{tiles}</g>
+      <polyline points={pts(S(0, N), S(0, 0), S(N, 0))} fill="none" stroke="#d5dae3" strokeWidth={2} />
       {children}
     </svg>
   )
 }
 
+function Label({ id, active, open }: { id: StationId; active: boolean; open: boolean }) {
+  const d = STATIONS[id]
+  const [x, y] = S(d.label[0], d.label[1], d.label[2])
+  const c = CATEGORY[id]
+  const text = id === 'mcp' ? 'MCP servers' : c.station
+  const w = text.length * 6.6 + 30
+  return (
+    <g className={`iso-label ${active ? 'is-active' : ''} ${open ? 'is-open' : ''}`} transform={`translate(${x},${y})`} style={{ ['--c' as string]: c.color }} pointerEvents="none">
+      <rect x={-w / 2} y={-12} width={w} height={24} rx={12} />
+      <circle cx={-w / 2 + 12} cy={0} r={3.5} />
+      <text x={6} y={4} textAnchor="middle">{text}</text>
+    </g>
+  )
+}
+
 export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   const skin = skinFor(agentId)
-  const [x, y] = scene.spot === 'center' ? CENTER : STATIONS[scene.spot].stand
-  const prev = useRef<[number, number]>([x, y])
+  const spot: Spot = scene.spot === 'other' ? 'mcp' : scene.spot
+  const standAt = spot === 'center' ? CENTER : STATIONS[spot].stand
+  const [x, y] = S(...standAt)
+  const prev = useRef<Pt>([x, y])
   const [walking, setWalking] = useState(false)
   const [facing, setFacing] = useState<1 | -1>(1)
   const [note, setNote] = useState<NoteTarget | null>(null)
@@ -216,30 +303,55 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y])
 
-  // "now" is the current event's time, so replay looks right too
   const now = scene.current?.ts ?? 0
-  const helpers = Object.values(scene.helpers)
-    .filter((h) => now - h.last < 12_000)
-    .slice(-3)
+  const helpers = Object.values(scene.helpers).filter((h) => now - h.last < 12_000).slice(-3)
   const skillFresh = scene.skill && now - scene.skill.at < 5_000 && scene.step === 'act' && scene.category === 'skill'
-  const lift = spriteHeight(skin) + 30
-  const flipBubble = (y - lift) / H < 0.04
+  const px = 6
+  const lift = spriteHeight(skin, px) + 26
+  const working = scene.step === 'act' || scene.step === 'observe'
+  const activeId = (id: StationId) => spot === id && working
+  const agentDepth = standAt[0] + standAt[1]
+  const behind = ORDER.filter((id) => depth(STATIONS[id]) <= agentDepth)
+  const front = ORDER.filter((id) => depth(STATIONS[id]) > agentDepth)
+
+  const station = (id: StationId) => {
+    const d = STATIONS[id]
+    const c = CATEGORY[id]
+    const active = activeId(id)
+    return (
+      <g
+        key={id}
+        className={`iso-station clickable ${active ? 'is-active' : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-label={`${id === 'mcp' ? 'MCP servers' : c.station}: what happens here`}
+        onClick={(ev) => { ev.stopPropagation(); toggle(id) }}
+        onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), toggle(id))}
+      >
+        <Shadow x={d.x} y={d.y} w={d.w} d={d.d} />
+        <g className="iso-art">{d.art({ color: c.color, soft: c.soft, active })}</g>
+      </g>
+    )
+  }
+
+  const pos = (p: Pt) => ({ left: `${(p[0] / W) * 100}%`, top: `${(p[1] / H) * 100}%` })
 
   return (
     <div className="stage" onClick={() => setNote(null)}>
-      <Paper>
-        {(Object.keys(STATIONS) as Exclude<Spot, 'center'>[]).map((id) => (
-          <Station key={id} id={id} active={scene.spot === id || (id === 'mcp' && scene.spot === 'other')} open={note === id} onOpen={() => toggle(id)} />
-        ))}
+      <Room>
+        <polygon className="iso-rug" points={pts(S(2.9, 2.9), S(4.3, 2.9), S(4.3, 4.3), S(2.9, 4.3))} fill={spot === 'center' ? '#fbe3d8' : '#f1ece6'} />
+        {working && spot !== 'center' && <Glow at={standAt} color={CATEGORY[spot].soft} />}
 
-        {/* the little rug where the doodle thinks */}
-        <ellipse cx={CENTER[0]} cy={CENTER[1] + 4} rx={74} ry={16} fill={scene.spot === 'center' ? '#fbe3d8' : '#f6eee2'} stroke="#e4d6c2" strokeWidth={2} strokeDasharray="6 6" />
+        {behind.map(station)}
 
-        {helpers.map((h, i) => (
-          <g key={h.id} className="helper-in" style={{ transform: `translate(${790 - i * 46}px, ${372 - i * 4}px)` }}>
-            <PixelAgent skin={skin} px={3.6} crown={false} walking />
-          </g>
-        ))}
+        {helpers.map((h, i) => {
+          const [hx, hy] = S(...HELPER_SPOTS[i])
+          return (
+            <g key={h.id} className="helper-in" style={{ transform: `translate(${hx}px, ${hy}px)` }}>
+              <PixelAgent skin={skin} px={3.4} crown={false} walking />
+            </g>
+          )
+        })}
 
         <g
           className={`mascot-pos clickable ${note === 'agent' ? 'open' : ''}`}
@@ -250,46 +362,50 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
           onClick={(ev) => { ev.stopPropagation(); toggle('agent') }}
           onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), toggle('agent'))}
         >
-          <rect x={-62} y={-spriteHeight(skin) - 10} width={124} height={spriteHeight(skin) + 16} fill="transparent" />
-          <PixelAgent skin={skin} scene={scene} walking={walking} facing={facing} />
-          {(scene.step === 'act' || scene.step === 'observe') && (
-            <g transform={`scale(${facing},1) translate(6,34)`} filter="url(#sketch)">
+          <rect x={-54} y={-spriteHeight(skin, px) - 8} width={108} height={spriteHeight(skin, px) + 14} fill="transparent" />
+          <PixelAgent skin={skin} scene={scene} walking={walking} facing={facing} px={px} />
+          {working && (
+            <g transform={`scale(${facing},1) translate(0,38) scale(0.85)`}>
               <Prop category={scene.category} thinking={false} />
             </g>
           )}
         </g>
 
-        {skillFresh && (
-          <g className="flying-card" style={{ ['--tx' as string]: `${x - 500}px`, ['--ty' as string]: `${y - 92}px` }}>
-            <g transform="translate(500,92)">
-              <rect x={-40} y={-24} width={80} height={48} rx={6} fill="#f6ecc8" stroke={INK} strokeWidth={2.4} />
-              <text y={6} textAnchor="middle" fontFamily="Caveat, cursive" fontSize={18} fontWeight={700} fill={INK}>
-                {scene.skill!.name.slice(0, 12)}
-              </text>
-            </g>
-          </g>
-        )}
-      </Paper>
+        {front.map(station)}
 
-      <div
-        className={`bubble ${flipBubble ? 'below' : ''} mood-${scene.mood}`}
-        style={{ left: `${(x / W) * 100}%`, top: `${((flipBubble ? y + 20 : y - lift) / H) * 100}%` }}
-        key={scene.bubble}
-      >
+        {ORDER.map((id) => <Label key={id} id={id} active={activeId(id)} open={note === id} />)}
+
+        {skillFresh && (() => {
+          const [sx, sy] = S(0.9, 0.9, 80)
+          return (
+            <g className="flying-card" style={{ ['--tx' as string]: `${x - sx}px`, ['--ty' as string]: `${y - sy}px` }}>
+              <g transform={`translate(${sx},${sy})`}>
+                <rect x={-46} y={-20} width={92} height={40} rx={8} fill="#fff" stroke={CATEGORY.skill.color} strokeWidth={2} />
+                <text y={5} textAnchor="middle" className="iso-card-text">{scene.skill!.name.slice(0, 14)}</text>
+              </g>
+            </g>
+          )
+        })()}
+      </Room>
+
+      <div className={`bubble mood-${scene.mood}`} style={pos([x, y - lift])} key={scene.bubble}>
         {scene.bubble}
       </div>
 
-      {helpers.map((h, i) => (
-        <div key={h.id} className="helper-note" style={{ left: `${((790 - i * 46) / W) * 100}%`, top: `${((300 - i * 58) / H) * 100}%` }}>
-          <b>{skin.name} helper · {h.type ?? 'subagent'}</b>
-          <i>{h.label}</i>
-          <span>{h.doing}</span>
-        </div>
-      ))}
+      {helpers.map((h, i) => {
+        const [hx, hy] = S(...HELPER_SPOTS[i])
+        return (
+          <div key={h.id} className="helper-note" style={pos([hx + 40, hy - 44 - i * 6])}>
+            <b>{skin.name} helper · {h.type ?? 'subagent'}</b>
+            <i>{h.label}</i>
+            <span>{h.doing}</span>
+          </div>
+        )
+      })}
       {note && note !== 'agent' && (
-        <StationNote id={note} scene={scene} at={STATIONS[note].prop} w={W} h={H} onClose={() => setNote(null)} />
+        <StationNote id={note} scene={scene} at={S(...(STATIONS[note as StationId] ?? STATIONS.mcp).label)} w={W} h={H} onClose={() => setNote(null)} />
       )}
-      {note === 'agent' && <AgentNote scene={scene} skin={skin} at={[x, y - spriteHeight(skin) / 2]} w={W} h={H} onClose={() => setNote(null)} />}
+      {note === 'agent' && <AgentNote scene={scene} skin={skin} at={[x, y - lift / 2]} w={W} h={H} onClose={() => setNote(null)} />}
     </div>
   )
 }
