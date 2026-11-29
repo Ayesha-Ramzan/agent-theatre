@@ -193,8 +193,10 @@ export function Timeline({
   const shown = visible.slice(-400)
 
   useEffect(() => {
-    const el = ref.current?.querySelector('.chip.now')
-    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+    // scroll only the strip, never the page
+    const strip = ref.current
+    const el = strip?.querySelector<HTMLElement>('.chip.now')
+    if (strip && el) strip.scrollTo({ left: el.offsetLeft - strip.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' })
   }, [cursor])
 
   return (
