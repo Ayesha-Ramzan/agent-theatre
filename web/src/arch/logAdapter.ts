@@ -3,7 +3,7 @@
 
 import { newState, parseLine } from '../../../server/parser'
 import type { TheatreEvent } from '../../../shared/events'
-import { edgesInto, type NodeId, type Step, type TermLine } from './model'
+import { copySpend, edgesInto, emptySpend, type NodeId, type Step, type TermLine } from './model'
 
 export const MAX_STEPS = 6000
 const SNIPPET = 3000
@@ -18,13 +18,16 @@ export interface ParsedLog {
   stats: { lines: number; bad: number; prompts: number; tools: number; subagents: number; outputTokens: number; truncated: number }
 }
 
-interface Item {
+export interface Item {
   e?: TheatreEvent
   special?: 'checkpoint' | 'prehook' | 'posthook'
   ts: number
   agent: string
   raw: Record<string, any>
 }
+
+/** Live events from the server become items too (the event itself is the payload). */
+export const eventItem = (e: TheatreEvent): Item => ({ e, ts: e.ts, agent: e.agent, raw: e as unknown as Record<string, any> })
 
 /** shorten long strings so a snippet stays readable (and memory stays small) */
 function trim(v: unknown, depth = 0): unknown {
@@ -91,118 +94,147 @@ export function parseLog(files: LogFile[]): ParsedLog {
   // stable sort keeps file order for equal or missing timestamps
   if (files.length > 1) items.sort((a, b) => a.ts - b.ts)
 
-  const steps: Step[] = []
-  const stats = { lines, bad, prompts: 0, tools: 0, subagents: 0, outputTokens: 0, truncated: 0 }
-  const agents = new Set<string>()
-  const pending = new Map<string, NodeId>()
-  let tokens = 0
-  let window = 200_000
-  let loop = 0
-  let last: NodeId[] = []
-
-  const push = (nodes: NodeId[], title: string, backend: string, raw: Record<string, any>, term: TermLine[] = [], from: NodeId[] = last, inferred = false) => {
-    steps.push({
-      id: `log${steps.length}`,
-      nodes,
-      edges: edgesInto(from, nodes),
-      title,
-      backend,
-      terminal: term,
-      payload: inferred ? { inferred: 'This stage is not written to the log. It is shown because every tool call passes through it.', from_line: snippet(raw) } : snippet(raw),
-      payloadLabel: inferred ? 'Inferred stage' : '.jsonl line from your log',
-      tokens,
-      window,
-      loop,
-      inferred,
-    })
-    last = nodes
-  }
-
-  for (const it of items) {
-    const sub = it.agent !== 'main'
-    if (sub && !agents.has(it.agent)) {
-      agents.add(it.agent)
-      stats.subagents++
-    }
-    if (it.special) {
-      if (it.special === 'checkpoint') push(['checkpoints'], 'File checkpoint saved', 'Claude Code recorded a file version for /rewind.', it.raw, [], ['posthooks'])
-      else if (it.special === 'prehook') push(['prehooks'], 'PreToolUse hook ran', 'A hook ran before a tool call.', it.raw)
-      else push(['posthooks'], 'PostToolUse hook ran', 'A hook ran after a tool call.', it.raw)
-      continue
-    }
-    const e = it.e!
-    if (e.kind === 'usage') {
-      stats.outputTokens += e.output
-      if (!sub) {
-        tokens = e.input + e.cacheRead + e.cacheWrite
-        if (tokens > 200_000) window = 1_000_000
-        const s = steps[steps.length - 1]
-        if (s) {
-          s.tokens = tokens
-          s.window = window
-        }
-      }
-      continue
-    }
-    if (sub) {
-      // sub-agents run inside their own context: show them on the sub-agent node
-      const what = e.kind === 'tool_call' ? e.title : e.kind === 'thinking' ? 'thinking' : e.kind === 'text' ? 'reporting back' : e.kind === 'tool_result' ? 'reading a result' : e.kind === 'prompt' ? 'received its task' : null
-      if (what) push(['subagents'], `Sub-agent: ${what}`, `Helper ${it.agent.slice(0, 8)} is working in its own context window.`, it.raw, [], ['permission'])
-      continue
-    }
-    switch (e.kind) {
-      case 'prompt':
-      case 'command': {
-        loop = 0
-        stats.prompts++
-        const entry = String(it.raw.entrypoint ?? '')
-        const source: NodeId = /sdk|github/i.test(entry) ? 'headless' : /vscode|jetbrains|ide/i.test(entry) ? 'ide' : 'prompt'
-        const text = e.kind === 'prompt' ? e.text : `/${e.name} ${e.args}`.trim()
-        push([source], e.kind === 'command' ? `Slash command /${e.name}` : 'User prompt', 'A new user message starts a turn.', it.raw, [{ kind: 'user', text }], [])
-        break
-      }
-      case 'context': {
-        const node: NodeId = e.source === 'skills' || e.source === 'skill_loaded' ? 'skills' : e.source === 'memory' ? 'claudemd' : e.source === 'hook' ? 'history' : 'history'
-        push([node], e.label, 'Material is added to the context window.', it.raw)
-        break
-      }
-      case 'thinking':
-        push(['api', 'thinking'], 'Model is thinking', e.ms ? `Reasoned for ${(e.ms / 1000).toFixed(1)}s. The reasoning text is usually not readable in logs.` : 'A thinking block from the model.', it.raw, [], last.includes('observer') ? ['observer'] : last.concat('api'))
-        break
-      case 'tool_call': {
-        stats.tools++
-        loop++
-        const node = toolNode(e.tool, e.category)
-        pending.set(e.toolId, node)
-        push(['permission'], `Permission check: ${e.tool}`, 'Rules and permission mode decide whether the call may run.', it.raw, [], ['api'], true)
-        if (node === 'skills') push(['skills'], e.title, 'The full skill instructions are loaded.', it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['api'])
-        else push([node], e.title, `The model requested ${e.tool}.`, it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['permission'])
-        break
-      }
-      case 'tool_result': {
-        const node = pending.get(e.toolId) ?? 'files'
-        const denied = !e.ok && /doesn't want to proceed|permission.*denied|denied by user/i.test(e.preview)
-        push(['observer'], denied ? 'Call was denied' : e.ok ? 'Tool result observed' : 'Tool error observed', `${e.size.toLocaleString()} characters go back to the model.`, it.raw,
-          [{ kind: e.ok ? 'result' : 'error', text: `  ⎿ ${(e.preview.split('\n')[0] || '(no output)').slice(0, 140)}` }], denied ? ['permission'] : [node])
-        // draw the full return path even when no post-hook was logged
-        if (!denied) steps[steps.length - 1].edges.push(`${node}>posthooks`, 'posthooks>observer')
-        break
-      }
-      case 'text':
-        push(['response'], 'Assistant reply', 'Text shown in the terminal.', it.raw, [{ kind: 'claude', text: e.text }], ['api'])
-        break
-      case 'compact':
-        push(['compactor'], 'Context compacted', 'History was replaced by a summary.', it.raw, [{ kind: 'info', text: '✻ Conversation compacted' }], ['observer'])
-        break
-      case 'interrupt':
-        push(['prompt'], 'Interrupted by user', 'You stopped the turn.', it.raw, [{ kind: 'error', text: 'Interrupted by user' }], [])
-        break
-    }
-  }
-
+  const b = new StepBuilder(stats0(lines, bad), '.jsonl line from your log')
+  for (const it of items) b.feed(it)
+  const { steps, stats } = b
   if (steps.length > MAX_STEPS) {
     stats.truncated = steps.length - MAX_STEPS
     return { steps: steps.slice(-MAX_STEPS), stats }
   }
   return { steps, stats }
+}
+
+const stats0 = (lines = 0, bad = 0): ParsedLog['stats'] => ({ lines, bad, prompts: 0, tools: 0, subagents: 0, outputTokens: 0, truncated: 0 })
+
+/** Turns items into Steps one at a time, so live sessions can grow. */
+export class StepBuilder {
+  steps: Step[] = []
+  spend = emptySpend()
+  private agents = new Set<string>()
+  private pending = new Map<string, NodeId>()
+  private tokens = 0
+  private window = 200_000
+  private loop = 0
+  private last: NodeId[] = []
+
+  constructor(
+    public stats: ParsedLog['stats'] = stats0(),
+    private sourceLabel = 'Live event from the session',
+  ) {}
+
+  private push(nodes: NodeId[], title: string, backend: string, raw: Record<string, any>, term: TermLine[] = [], from: NodeId[] = this.last, inferred = false) {
+    this.steps.push({
+      id: `log${this.steps.length}`,
+      nodes,
+      edges: edgesInto(from, nodes),
+      title,
+      backend,
+      terminal: term,
+      payload: inferred ? { inferred: 'This stage is not written to the log. It is shown because every tool call passes through it.', from: snippet(raw) } : snippet(raw),
+      payloadLabel: inferred ? 'Inferred stage' : this.sourceLabel,
+      tokens: this.tokens,
+      window: this.window,
+      loop: this.loop,
+      inferred,
+      spend: copySpend(this.spend),
+    })
+    this.last = nodes
+  }
+
+  feed(it: Item) {
+    const { stats, spend } = this
+    const sub = it.agent !== 'main'
+    if (sub && !this.agents.has(it.agent)) {
+      this.agents.add(it.agent)
+      stats.subagents++
+    }
+    if (it.special) {
+      if (it.special === 'checkpoint') this.push(['checkpoints'], 'File checkpoint saved', 'Claude Code recorded a file version for /rewind.', it.raw, [], ['posthooks'])
+      else if (it.special === 'prehook') this.push(['prehooks'], 'PreToolUse hook ran', 'A hook ran before a tool call.', it.raw)
+      else this.push(['posthooks'], 'PostToolUse hook ran', 'A hook ran after a tool call.', it.raw)
+      return
+    }
+    const e = it.e!
+    if (e.kind === 'usage') {
+      stats.outputTokens += e.output
+      const read = e.input + e.cacheRead + e.cacheWrite
+      if (sub) spend.subagents += read + e.output
+      else {
+        spend.calls += 1
+        spend.contextRead += read
+        spend.cached += e.cacheRead
+        spend.output += e.output
+        this.tokens = read
+        if (read > 200_000) this.window = 1_000_000
+      }
+      const s = this.steps[this.steps.length - 1]
+      if (s) {
+        if (!sub) {
+          s.tokens = this.tokens
+          s.window = this.window
+        }
+        s.spend = copySpend(spend)
+      }
+      return
+    }
+    if (sub) {
+      // sub-agents run inside their own context: show them on the sub-agent node
+      const what = e.kind === 'tool_call' ? e.title : e.kind === 'thinking' ? 'thinking' : e.kind === 'text' ? 'reporting back' : e.kind === 'tool_result' ? 'reading a result' : e.kind === 'prompt' ? 'received its task' : e.kind === 'subagent_start' ? `started: ${e.label}` : null
+      if (what) this.push(['subagents'], `Sub-agent: ${what}`, `Helper ${it.agent.slice(0, 8)} is working in its own context window.`, it.raw, [], ['permission'])
+      return
+    }
+    switch (e.kind) {
+      case 'prompt':
+      case 'command': {
+        this.loop = 0
+        stats.prompts++
+        const entry = String(it.raw.entrypoint ?? '')
+        const source: NodeId = /sdk|github/i.test(entry) ? 'headless' : /vscode|jetbrains|ide/i.test(entry) ? 'ide' : 'prompt'
+        const text = e.kind === 'prompt' ? e.text : `/${e.name} ${e.args}`.trim()
+        this.push([source], e.kind === 'command' ? `Slash command /${e.name}` : 'User prompt', 'A new user message starts a turn.', it.raw, [{ kind: 'user', text }], [])
+        break
+      }
+      case 'context': {
+        const node: NodeId = e.source === 'skills' || e.source === 'skill_loaded' ? 'skills' : e.source === 'memory' ? 'claudemd' : 'history'
+        this.push([node], e.label, 'Material is added to the context window.', it.raw)
+        break
+      }
+      case 'thinking':
+        this.push(['api', 'thinking'], 'Model is thinking', e.ms ? `Reasoned for ${(e.ms / 1000).toFixed(1)}s. The reasoning text is usually not readable in logs.` : 'The model reads the whole context and decides the next move.', it.raw, [], this.last.includes('observer') ? ['observer'] : this.last.concat('api'))
+        break
+      case 'tool_call': {
+        stats.tools++
+        this.loop++
+        const node = toolNode(e.tool, e.category)
+        this.pending.set(e.toolId, node)
+        this.push(['permission'], `Permission check: ${e.tool}`, 'Rules and permission mode decide whether the call may run.', it.raw, [], ['api'], true)
+        if (node === 'skills') this.push(['skills'], e.title, 'The full skill instructions are loaded.', it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['api'])
+        else this.push([node], e.title, `Next move: the model chose ${e.tool}.`, it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['permission'])
+        break
+      }
+      case 'tool_result': {
+        const node = this.pending.get(e.toolId) ?? 'files'
+        const est = Math.ceil(e.size / 4)
+        spend.tools[node] = (spend.tools[node] ?? 0) + est
+        const denied = !e.ok && /doesn't want to proceed|permission.*denied|denied by user/i.test(e.preview)
+        this.push(['observer'], denied ? 'Call was denied' : e.ok ? 'Tool result observed' : 'Tool error observed', `About ${est.toLocaleString()} tokens of output go back to the model.`, it.raw,
+          [{ kind: e.ok ? 'result' : 'error', text: `  ⎿ ${(e.preview.split('\n')[0] || '(no output)').slice(0, 140)}` }], denied ? ['permission'] : [node])
+        // draw the full return path even when no post-hook was logged
+        if (!denied) this.steps[this.steps.length - 1].edges.push(`${node}>posthooks`, 'posthooks>observer')
+        break
+      }
+      case 'text':
+        this.push(['response'], 'Assistant reply', 'Text shown in the terminal.', it.raw, [{ kind: 'claude', text: e.text }], ['api'])
+        break
+      case 'compact':
+        this.push(['compactor'], 'Context compacted', 'History was replaced by a summary.', it.raw, [{ kind: 'info', text: '✻ Conversation compacted' }], ['observer'])
+        break
+      case 'interrupt':
+        this.push(['prompt'], 'Interrupted by user', 'You stopped the turn.', it.raw, [{ kind: 'error', text: 'Interrupted by user' }], [])
+        break
+      case 'turn_end':
+        this.push(['response'], 'Turn finished', `The turn took ${(e.ms / 1000).toFixed(0)}s. Waiting for your next prompt.`, it.raw, [], ['response'])
+        break
+    }
+  }
 }

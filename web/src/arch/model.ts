@@ -4,13 +4,13 @@
 export type Group = 'input' | 'memory' | 'brain' | 'security' | 'tools' | 'loop' | 'output'
 
 export const GROUPS: Record<Group, { stage: number; title: string; color: string }> = {
-  input: { stage: 1, title: 'Input & Triggers', color: '#38bdf8' },
-  memory: { stage: 2, title: 'Context & Memory', color: '#a78bfa' },
-  brain: { stage: 3, title: 'Core Brain (LLM API)', color: '#fb923c' },
-  security: { stage: 4, title: 'Security & Control', color: '#f43f5e' },
-  tools: { stage: 5, title: 'Action & Execution', color: '#34d399' },
-  loop: { stage: 6, title: 'Post-process & Loop', color: '#facc15' },
-  output: { stage: 7, title: 'Output & State', color: '#e2e8f0' },
+  input: { stage: 1, title: 'Input & Triggers', color: '#0284c7' },
+  memory: { stage: 2, title: 'Context & Memory', color: '#7c3aed' },
+  brain: { stage: 3, title: 'Core Brain (LLM API)', color: '#c2552d' },
+  security: { stage: 4, title: 'Security & Control', color: '#e11d48' },
+  tools: { stage: 5, title: 'Action & Execution', color: '#059669' },
+  loop: { stage: 6, title: 'Post-process & Loop', color: '#b45309' },
+  output: { stage: 7, title: 'Output & State', color: '#475569' },
 }
 
 export type NodeId =
@@ -172,6 +172,25 @@ export interface TermLine {
   text: string
 }
 
+/** Running token totals for the session so far. */
+export interface Spend {
+  /** model requests */
+  calls: number
+  /** context tokens read by the model, summed over every request */
+  contextRead: number
+  /** part of contextRead served from the prompt cache (cheaper) */
+  cached: number
+  /** tokens the model wrote: thinking, replies and tool calls */
+  output: number
+  /** estimated tokens added to context by each kind of tool result (chars / 4) */
+  tools: Partial<Record<NodeId, number>>
+  /** tokens used by sub-agents in their own context windows */
+  subagents: number
+}
+
+export const emptySpend = (): Spend => ({ calls: 0, contextRead: 0, cached: 0, output: 0, tools: {}, subagents: 0 })
+export const copySpend = (s: Spend): Spend => ({ ...s, tools: { ...s.tools } })
+
 export interface Step {
   id: string
   /** nodes that light up (several = parallel work) */
@@ -192,6 +211,7 @@ export interface Step {
   loop: number
   /** simulator only: pause here until the user approves or denies */
   gate?: { tool: string; detail: string }
+  spend: Spend
   /** true when the log doesn't record this stage and it is implied */
   inferred?: boolean
 }

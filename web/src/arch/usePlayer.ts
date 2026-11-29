@@ -14,28 +14,40 @@ export function usePlayer() {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState<1 | 2>(1)
   const [approved, setApproved] = useState<Set<string>>(new Set())
+  const [live, setLive] = useState(false)
 
   const step = index >= 0 ? steps[index] : undefined
   const waiting = Boolean(step?.gate && !approved.has(step.id) && !steps[index + 1]?.id.includes('-deny'))
   const atEnd = steps.length > 0 && index >= steps.length - 1
 
-  const load = useCallback((next: Step[], autoplay: boolean) => {
+  const load = useCallback((next: Step[], autoplay: boolean, liveMode = false) => {
     setBase(next)
     setSteps(next)
     setApproved(new Set())
-    setIndex(autoplay && next.length ? 0 : -1)
+    setLive(liveMode)
+    // live sessions start "in the present"; history stays scrubbable
+    setIndex(liveMode ? next.length - 1 : autoplay && next.length ? 0 : -1)
     setPlaying(autoplay)
+  }, [])
+
+  /** live mode: new steps arrived */
+  const append = useCallback((next: Step[]) => {
+    setBase(next)
+    setSteps(next)
   }, [])
 
   useEffect(() => {
     if (!playing || waiting) return
     if (atEnd || !steps.length) {
-      setPlaying(false)
+      if (!live) setPlaying(false) // live: keep waiting for new steps
       return
     }
-    const t = setTimeout(() => setIndex((i) => i + 1), STEP_MS / speed)
+    // live: catch up quickly when many steps arrive at once
+    const lag = steps.length - 1 - index
+    const ms = live ? (lag > 20 ? 60 : lag > 6 ? 300 : 900) : STEP_MS
+    const t = setTimeout(() => setIndex((i) => i + 1), ms / speed)
     return () => clearTimeout(t)
-  }, [playing, waiting, atEnd, index, speed, steps.length])
+  }, [playing, waiting, atEnd, index, speed, steps.length, live])
 
   return {
     steps,
@@ -44,11 +56,13 @@ export function usePlayer() {
     playing,
     speed,
     waiting,
+    live,
     setSpeed,
     load,
+    append,
     play: () => {
       if (!steps.length) return
-      if (atEnd) {
+      if (atEnd && !live) {
         // replay from the top, forgetting earlier decisions
         setSteps(base)
         setApproved(new Set())

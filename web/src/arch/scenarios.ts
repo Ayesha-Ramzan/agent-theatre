@@ -1,6 +1,6 @@
 // Educational simulator: scripted runs through the architecture.
 
-import { edgesInto, type NodeId, type Step, type TermLine } from './model'
+import { copySpend, edgesInto, emptySpend, type NodeId, type Step, type TermLine } from './model'
 
 export const WINDOW = 200_000
 export const COMPACT_AT = 0.8
@@ -18,11 +18,23 @@ class Script {
   steps: Step[] = []
   tokens = 0
   loop = 0
-  private last: NodeId[] = []
+  spend = emptySpend()
+  last: NodeId[] = []
+  private tool_: NodeId = 'files'
 
   add(nodes: NodeId | NodeId[], title: string, backend: string, o: Opts = {}) {
     const to = Array.isArray(nodes) ? nodes : [nodes]
     this.tokens += o.add ?? 0
+    if (to.includes('api')) {
+      this.spend.calls += 1
+      this.spend.contextRead += this.tokens
+      this.spend.cached += Math.round(this.tokens * 0.85) // typical once the prompt cache is warm
+    }
+    if (to.includes('thinking') || to.includes('response')) this.spend.output += o.add ?? 0
+    if (to.includes('observer') && o.add) {
+      if (this.tool_ === 'subagents') this.spend.subagents += o.add * 6
+      this.spend.tools[this.tool_] = (this.spend.tools[this.tool_] ?? 0) + o.add
+    }
     this.steps.push({
       id: `s${this.steps.length}`,
       nodes: to,
@@ -36,6 +48,7 @@ class Script {
       window: WINDOW,
       loop: this.loop,
       gate: o.gate,
+      spend: copySpend(this.spend),
     })
     this.last = to
     if (this.tokens > WINDOW * COMPACT_AT && !to.includes('compactor')) this.compact()
@@ -57,6 +70,7 @@ class Script {
       tokens: this.tokens,
       window: WINDOW,
       loop: this.loop,
+      spend: copySpend(this.spend),
     })
     this.last = ['compactor']
   }
@@ -70,12 +84,18 @@ class Script {
     const [title, about] = titles[source] ?? ['You send a prompt', 'The prompt becomes a new user message.']
     this.add(source, title, about,
       { term: [{ kind: 'user', text: prompt }], payload: { type: 'user', message: { role: 'user', content: prompt } }, label: 'User message (.jsonl shape)', add: 400, from: [] })
-    this.add('system', 'Load system prompt and tools', 'Built-in rules and tool definitions are placed first.',
-      { payload: { system: 'You are Claude Code…', tools: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash', 'Agent', 'Skill', 'mcp__*'] }, add: 18_000, from: [source] })
-    this.add('claudemd', 'Read CLAUDE.md', 'Project instructions join the context.',
-      { payload: { path: './CLAUDE.md', content: '- Run `npm test` before finishing\n- TypeScript strict mode' }, add: 1_200, from: source === 'prompt' ? ['ide'] : [] })
-    this.add('history', 'Attach history and memory', 'Earlier messages and saved memory notes are added.',
-      { payload: { memory: ['User prefers small commits'], previous_messages: 0 }, add: 2_400 })
+    this.add(['system', 'claudemd', 'history', 'skills'], 'One request is assembled', 'Claude Code gathers everything and sends it together: tool definitions and system prompt first, then CLAUDE.md, memory, the skill list, earlier messages and your prompt.', {
+      payload: {
+        tools: ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash', 'Agent', 'Skill', 'mcp__*'],
+        system: 'You are Claude Code…',
+        messages: [
+          { role: 'user', content: ['<CLAUDE.md> Run `npm test` before finishing', '<memory> User prefers small commits', '<skills> name + short description only', prompt] },
+        ],
+      },
+      label: 'Request layout (simplified, illustrative)',
+      add: 21_600,
+      from: [source],
+    })
     return this
   }
 
@@ -98,6 +118,14 @@ class Script {
     add?: number
   }) {
     this.loop += 1
+    this.tool_ = t.node
+    // every tool call is decided by a fresh model request, even without a visible thinking step
+    if (!this.last.includes('thinking') && !this.last.includes('api')) {
+      this.spend.calls += 1
+      this.spend.contextRead += this.tokens
+      this.spend.cached += Math.round(this.tokens * 0.85)
+      this.spend.output += 120
+    }
     const id = `toolu_sim_${this.steps.length}`
     const call = { type: 'tool_use', id, name: t.name, input: t.input }
     this.add('prehooks', `Model requests ${t.name}`, 'PreToolUse hooks inspect the call first.', { payload: call, label: 'tool_use block', term: [{ kind: 'tool', text: `● ${t.cli}` }], from: ['api'] })
@@ -143,6 +171,7 @@ export function denySteps(steps: Step[], index: number): Step[] {
   const s = new Script()
   s.tokens = g.tokens
   s.loop = g.loop
+  s.spend = copySpend(g.spend)
   s.add('observer', 'Denial returned to the model', 'The tool does not run. The refusal is sent back as an error result.', {
     from: ['permission'],
     payload: { type: 'tool_result', is_error: true, content: `User denied permission for ${g.gate?.tool}` },
@@ -172,7 +201,8 @@ function authTest(prompt: string) {
 
 function githubPR(prompt: string) {
   const s = new Script().boot(prompt)
-  s.add('skills', 'Load the "pull-request" skill', 'Its description matches the task, so the full instructions are loaded.', { payload: { type: 'tool_use', name: 'Skill', input: { skill: 'pull-request' } }, label: 'tool_use block', add: 3_000, term: [{ kind: 'tool', text: '● Skill(pull-request)' }] })
+  s.think('There is a skill for pull requests. Load its instructions first.', 600)
+  s.add('skills', 'Load the "pull-request" skill', 'Its description matches the task, so the full instructions are loaded.', { payload: { type: 'tool_use', name: 'Skill', input: { skill: 'pull-request' } }, label: 'tool_use block', add: 3_000, term: [{ kind: 'tool', text: '● Skill(pull-request)' }], from: ['api'] })
   s.think('Check what changed, commit on a branch, then open the PR through the GitHub MCP server.')
   s.tool({ node: 'bash', name: 'Bash', input: { command: 'git status --short && git diff --stat' }, cli: 'Bash(git status && git diff --stat)', result: '2 files changed, 34 insertions(+)' })
   s.tool({ node: 'bash', name: 'Bash', input: { command: 'git switch -c feat/rate-limit && git commit -am "feat: add rate limit" && git push -u origin HEAD' }, cli: 'Bash(git commit && git push)', ask: true, result: "branch 'feat/rate-limit' pushed" })

@@ -62,3 +62,23 @@ test('bad lines are skipped, not fatal', () => {
   assert.equal(r.stats.bad, 2)
   assert.equal(r.steps.length, 1)
 })
+
+test('token spend grows, and live events build the same kind of steps', async () => {
+  const { StepBuilder, eventItem } = await import('../web/src/arch/logAdapter.js')
+  const steps = simulate(PRESETS[2].label)
+  const last = steps.at(-1)!.spend
+  assert.ok(last.calls > 3 && last.contextRead > last.output && (last.tools.files ?? 0) > 0 && last.subagents > 0)
+  const b = new StepBuilder()
+  const base = { session: 's', agent: 'main' }
+  for (const e of [
+    { ...base, id: '1', ts: 1, kind: 'prompt', text: 'hi' },
+    { ...base, id: '2', ts: 2, kind: 'tool_call', toolId: 't', tool: 'Bash', category: 'terminal', title: '$ ls', input: '{}' },
+    { ...base, id: '3', ts: 3, kind: 'usage', input: 5, cacheRead: 900, cacheWrite: 100, output: 50 },
+    { ...base, id: '4', ts: 4, kind: 'tool_result', toolId: 't', ok: true, size: 400, preview: 'a' },
+  ] as const) b.feed(eventItem(e as never))
+  const s = b.steps.at(-1)!.spend
+  assert.equal(s.calls, 1)
+  assert.equal(s.contextRead, 1005)
+  assert.equal(s.tools.bash, 100)
+  assert.ok(b.steps.some((x) => x.nodes.includes('bash')))
+})
