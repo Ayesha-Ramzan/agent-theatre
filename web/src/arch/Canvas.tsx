@@ -1,14 +1,14 @@
-// React Flow canvas: glass node cards in seven stage columns, with glowing
-// data packets travelling along the active edges.
+// React Flow canvas: node cards in seven stage lanes, with data packets
+// travelling along the active edges.
 
-import { Background, BackgroundVariant, BaseEdge, Controls, getSmoothStepPath, Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
+import { Background, BackgroundVariant, BaseEdge, Controls, type ReactFlowInstance, getSmoothStepPath, Handle, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { motion } from 'framer-motion'
 import {
   Box, Brain, Code2, Cpu, Database, Eye, FileText, Files, History, MessageSquare, Minimize2, Plug, ScrollText, Shield, Sparkles,
   SquareTerminal, Terminal, Users, Wand2, Webhook, Workflow, type LucideIcon,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { EDGES, GROUPS, NODES, type Group, type NodeDef, type NodeId, type Step } from './model'
 
 const ICONS: Record<string, LucideIcon> = {
@@ -17,9 +17,10 @@ const ICONS: Record<string, LucideIcon> = {
   wand: Wand2, eye: Eye, minimize: Minimize2, history: History, message: MessageSquare,
 }
 
-const COL = 270
-const ROW = 118
-const W = 210
+const COL = 238
+const ROW = 112
+const W = 204
+const LANE = { pad: 10, top: -78, height: 4 * ROW + 76 }
 const ORDER = Object.keys(GROUPS) as Group[]
 
 type CardData = { def: NodeDef; active: boolean; visited: boolean; selected: boolean; waiting: boolean }
@@ -60,9 +61,9 @@ function Card({ data }: NodeProps<Node<CardData>>) {
 function StageLabel({ data }: NodeProps<Node<{ group: Group }>>) {
   const g = GROUPS[data.group]
   return (
-    <div className="arch-stage" style={{ width: W, color: g.color }}>
+    <div className="arch-lane" style={{ width: W + LANE.pad * 2, height: LANE.height, ['--g' as string]: g.color }}>
       <span>Stage {g.stage}</span>
-      {g.title}
+      <strong>{g.title}</strong>
     </div>
   )
 }
@@ -72,7 +73,7 @@ function PacketEdge(p: EdgeProps<Edge<{ active: boolean; color: string; speed: n
   const { active, color, speed, loop } = p.data!
   return (
     <>
-      <BaseEdge id={p.id} path={path} style={{ stroke: active ? color : '#26304a', strokeWidth: active ? 2.4 : 1.2, strokeDasharray: loop && !active ? '5 5' : undefined, filter: active ? `drop-shadow(0 0 5px ${color})` : undefined, opacity: active ? 1 : 0.85 }} />
+      <BaseEdge id={p.id} path={path} style={{ stroke: active ? color : '#cbd2dc', strokeWidth: active ? 2.4 : 1.2, strokeDasharray: loop && !active ? '5 5' : undefined, opacity: active ? 1 : loop ? 0.55 : 0.9 }} />
       {active &&
         [0, 1, 2].map((i) => (
           <circle key={i} r={4 - i} fill={color} className="arch-packet">
@@ -98,7 +99,7 @@ export default function Canvas({
 }) {
   const nodes = useMemo<Node[]>(
     () => [
-      ...ORDER.map((group, i) => ({ id: `stage-${group}`, type: 'stage', position: { x: i * COL, y: -70 }, data: { group }, selectable: false, draggable: false })),
+      ...ORDER.map((group, i) => ({ id: `stage-${group}`, type: 'stage', position: { x: i * COL - LANE.pad, y: LANE.top }, data: { group }, selectable: false, draggable: false, zIndex: -1 })),
       ...NODES.map((def) => ({
         id: def.id,
         type: 'card',
@@ -129,23 +130,35 @@ export default function Canvas({
     }))
   }, [step, speed])
 
+  const box = useRef<HTMLDivElement>(null)
+  const flow = useRef<ReactFlowInstance | null>(null)
+  // keep the whole diagram in view when the inspector opens or the window changes
+  useEffect(() => {
+    const ro = new ResizeObserver(() => requestAnimationFrame(() => flow.current?.fitView({ padding: 0.04 })))
+    if (box.current) ro.observe(box.current)
+    return () => ro.disconnect()
+  }, [])
+
   return (
+    <div ref={box} className="h-full w-full">
     <ReactFlow
+      onInit={(i) => { flow.current = i as unknown as ReactFlowInstance }}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      colorMode="dark"
+      colorMode="light"
       fitView
-      fitViewOptions={{ padding: 0.06 }}
+      fitViewOptions={{ padding: 0.04 }}
       minZoom={0.2}
       maxZoom={1.8}
       nodesConnectable={false}
       onNodeClick={(_, node) => node.type === 'card' && onSelect(node.id as NodeId)}
       onPaneClick={() => onSelect(null)}
     >
-      <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color="#1e2940" />
+      <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#d9dde4" />
       <Controls showInteractive={false} />
     </ReactFlow>
+    </div>
   )
 }
