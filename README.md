@@ -4,16 +4,17 @@
 
 <h1 align="center">Agent Theatre</h1>
 
-<p align="center"><b>See what Claude Code does behind the terminal, live, acted out by a doodle.</b></p>
+<p align="center"><b>See what your AI coding agent does behind the terminal, live, acted out on a sketchbook stage.</b></p>
 
 When you give Claude Code a prompt, the terminal shows you the result. It doesn't show the
 work that produced it: context loading, thinking, tool calls, skills, helper agents, retries,
 and token usage. **Agent Theatre** puts all of that on a stage in your browser while it happens.
 
-- 🎭 **Stage**: a doodle walks between stations (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door…) and acts out each step.
+- 🎭 **Stage**: the agent's pixel-art character walks between hand-drawn stations (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door…) and acts out each step, holding a prop for each kind of tool.
+- 👑 **Agent identity**: the stage always shows which agent is performing, with its name, maker and pixel face. Claude Code appears as a crowned terracotta creature. Each agent is one entry in `web/src/agents.ts`.
 - 🔁 **The agent loop**: Prompt → Context → Think → Act → Observe → … → Answer, with the current step lit up.
 - 💡 **What's happening?**: a plain-language explanation of every step, written for people learning how AI agents work.
-- 🧑‍🤝‍🧑 **Subagents and skills**: helpers appear at the door with their own tasks, and skill cards fly out of the box when one is loaded.
+- 🧑‍🤝‍🧑 **Subagents and skills**: mini versions of the agent appear at the Helper door with their own tasks, and skill cards fly out of the box when one is loaded.
 - 📊 **Backstage numbers**: context-window meter, tool usage by type, tokens written, and errors recovered.
 - ⏪ **Replay**: play any past session back at 1–8× speed, scrub through it, and click any step to see exactly what was sent and what came back.
 - 🎬 **Demo mode**: a built-in sample session, so anyone can try it without Claude Code.
@@ -61,6 +62,17 @@ CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-op
 4. Events stream to the browser over a WebSocket. A **Director** queue paces them, so each
    step stays on stage long enough to follow. When it falls behind, it catches up faster.
 
+## Agents
+
+| Agent | Status |
+|---|---|
+| Claude Code | ✅ supported (live, replay) |
+| Codex CLI | 🎨 character ready, transcript adapter planned |
+| Gemini CLI | 🎨 character ready, transcript adapter planned |
+
+To add an agent, add a skin to `web/src/agents.ts` and a transcript adapter on the server
+that produces the shared event model.
+
 ## Privacy
 
 - The server listens on `127.0.0.1` only.
@@ -72,7 +84,8 @@ CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-op
 TypeScript end to end. The server is Node with plain `http` and `ws`, the only runtime
 dependency. The UI is React and Vite. All the art is hand-written SVG: the sketchy "boiling
 line" look comes from an animated `feTurbulence` and `feDisplacementMap` filter, with no
-image assets or animation libraries.
+image assets or animation libraries. Agent characters are pixel sprites defined as text
+grids and rendered as crisp SVG rects.
 
 ## Roadmap
 
