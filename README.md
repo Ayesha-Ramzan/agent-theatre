@@ -1,0 +1,91 @@
+<p align="center">
+  <img src="web/public/favicon.svg" width="72" alt="Agent Theatre doodle" />
+</p>
+
+<h1 align="center">Agent Theatre</h1>
+
+<p align="center"><b>See what Claude Code does behind the terminal, live, acted out by a doodle.</b></p>
+
+When you give Claude Code a prompt, the terminal shows you the result. It doesn't show the
+work that produced it: context loading, thinking, tool calls, skills, helper agents, retries,
+and token usage. **Agent Theatre** puts all of that on a stage in your browser while it happens.
+
+- 🎭 **Stage**: a doodle walks between stations (Bookshelf, Workbench, Terminal, Window, Skill box, Helper door…) and acts out each step.
+- 🔁 **The agent loop**: Prompt → Context → Think → Act → Observe → … → Answer, with the current step lit up.
+- 💡 **What's happening?**: a plain-language explanation of every step, written for people learning how AI agents work.
+- 🧑‍🤝‍🧑 **Subagents and skills**: helpers appear at the door with their own tasks, and skill cards fly out of the box when one is loaded.
+- 📊 **Backstage numbers**: context-window meter, tool usage by type, tokens written, and errors recovered.
+- ⏪ **Replay**: play any past session back at 1–8× speed, scrub through it, and click any step to see exactly what was sent and what came back.
+- 🎬 **Demo mode**: a built-in sample session, so anyone can try it without Claude Code.
+
+## Quick start
+
+```bash
+npx agent-theatre
+```
+
+Then use Claude Code in another terminal as you normally would. Agent Theatre opens at
+<http://localhost:4777> and follows the newest session automatically.
+
+### From source
+
+```bash
+git clone https://github.com/Ayesha-Ramzan/agent-theatre.git
+cd agent-theatre
+npm install
+npm run dev        # server on :4777 + UI with hot reload on :5180
+```
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | API server (tsx watch) and Vite dev server |
+| `npm run build` | Production build into `dist/` |
+| `npm start` | Run the built CLI |
+| `npm run build:demo` | Static demo-only build (for GitHub Pages) |
+| `npm run demo:data` | Regenerate the sample demo session |
+
+CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-open`.
+
+## How it works
+
+```
+~/.claude/projects/**/*.jsonl ─tail─▶ parser ─events─▶ WebSocket ─▶ Director ─▶ Stage · Loop · Timeline
+```
+
+1. Claude Code writes every session as JSON Lines under `~/.claude/projects/`. Subagents
+   get their own files under `<session>/subagents/`.
+2. The server **tails** the active files, reading only the bytes that were added.
+3. A single **parser** module turns raw entries into a small, stable event model
+   (`shared/events.ts`): `prompt`, `context`, `thinking`, `tool_call`, `tool_result`, `text`,
+   `usage`, `subagent_start`, `turn_end`, and a few more.
+4. Events stream to the browser over a WebSocket. A **Director** queue paces them, so each
+   step stays on stage long enough to follow. When it falls behind, it catches up faster.
+
+## Privacy
+
+- The server listens on `127.0.0.1` only.
+- Nothing is uploaded anywhere. Agent Theatre makes no network calls and needs no API keys.
+- Tool inputs and outputs are truncated before they reach the browser.
+
+## Tech
+
+TypeScript end to end. The server is Node with plain `http` and `ws`, the only runtime
+dependency. The UI is React and Vite. All the art is hand-written SVG: the sketchy "boiling
+line" look comes from an animated `feTurbulence` and `feDisplacementMap` filter, with no
+image assets or animation libraries.
+
+## Roadmap
+
+See [docs/PLAN.md](docs/PLAN.md). Next up: an optional hooks integration for exact lifecycle
+events, a Roman Urdu explainer, GIF export of replays, and a cost estimate per session.
+
+## Disclaimer
+
+Agent Theatre is an independent open-source project. It is not affiliated with or endorsed
+by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic. The transcript format
+is internal to Claude Code and may change, and the parser is kept in a single file so it is
+easy to update.
+
+## License
+
+MIT © Ayesha Ramzan
