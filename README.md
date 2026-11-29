@@ -19,10 +19,46 @@ and token usage. **Agent Theatre** puts all of that on a stage in your browser w
 - ⏪ **Replay**: play any past session back at 1–8× speed, scrub through it, and click any step to see exactly what was sent and what came back.
 - 🎬 **Demo mode**: a built-in sample session, so anyone can try it without Claude Code.
 
+## Architecture view
+
+The default screen (`#architecture`) is a node graph of the whole agentic loop in seven stages:
+input → context and memory → model → security gate → tools → post-processing and loop → output.
+
+| Mode | What you get |
+|---|---|
+| **Interactive Simulator** | Three presets, your own prompts, `/review`, `/compact`, `/rewind`, and an Approve / Deny permission gate. No setup. |
+| **Real Session Log** | Drop in `.jsonl` files from `~/.claude/projects/` (add sub-agent files too), or load the bundled sample. Parsed in your browser, never uploaded. |
+
+Both modes share play, pause, step, seek, reset and 1x / 2x speed, a CLI view beside the canvas,
+a context window meter, and a node inspector with the payload and the security and performance role.
+
+**How accurate is it?** It is a simplified teaching model based on public documentation and what
+session logs show, not Anthropic's source code.
+
+- Context pieces light up one by one, but they are sent to the model together in one request.
+- Logs don't record every stage. Permission checks are marked *inferred*; the sandbox is never claimed for log replays.
+- Hooks, the sandbox and MCP servers only apply if you have configured them.
+- The 80% compaction trigger is the simulator's rule; the real threshold can differ.
+
+The cartoon **Stage** view (`#stage`), which follows a live session, is described below.
+
+Built with React, Vite, Tailwind CSS, React Flow, Framer Motion and Lucide.
+
+```
+web/src/arch/
+  model.ts         nodes, edges, explanations, Step type
+  scenarios.ts     simulator presets, slash commands, deny path
+  logAdapter.ts    .jsonl → steps (shares server/parser.ts)
+  usePlayer.ts     playback and permission gate
+  Canvas.tsx       React Flow graph and data packets
+  Panels.tsx       controls, CLI view, inspector, inputs
+  ArchitectureApp.tsx
+```
+
 ## Quick start
 
 ```bash
-npx agent-theatre
+npx agent-theatre   # after the package is published to npm; for now, run from source
 ```
 
 Then use Claude Code in another terminal as you normally would. Agent Theatre opens at
@@ -44,6 +80,8 @@ npm run dev        # server on :4777 + UI with hot reload on :5180
 | `npm start` | Run the built CLI |
 | `npm run build:demo` | Static demo-only build (for GitHub Pages) |
 | `npm run demo:data` | Regenerate the sample demo session |
+| `npm run sample:log` | Regenerate the sample `.jsonl` file |
+| `npm test` | Tests for the simulator and log adapter |
 
 CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-open`.
 
@@ -76,13 +114,13 @@ that produces the shared event model.
 ## Privacy
 
 - The server listens on `127.0.0.1` only.
-- Nothing is uploaded anywhere. Agent Theatre makes no network calls and needs no API keys.
+- Nothing is uploaded anywhere. Agent Theatre needs no API keys. The pages load their fonts from Google Fonts; your session data is not sent anywhere.
 - Tool inputs and outputs are truncated before they reach the browser.
 
 ## Tech
 
 TypeScript end to end. The server is Node with plain `http` and `ws`, the only runtime
-dependency. The UI is React and Vite. All the art is hand-written SVG: the sketchy "boiling
+dependency. The UI is React and Vite. All the Stage art is hand-written SVG: the sketchy "boiling
 line" look comes from an animated `feTurbulence` and `feDisplacementMap` filter, with no
 image assets or animation libraries. Agent characters are pixel sprites defined as text
 grids and rendered as crisp SVG rects.
