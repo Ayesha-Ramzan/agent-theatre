@@ -342,6 +342,7 @@ export function TopBar(props: {
         <button className={mode === 'demo' ? 'on' : ''} onClick={props.onDemo}>
           🎬 Demo
         </button>
+        <a className="nav-link" href="#architecture">Architecture view →</a>
       </nav>
 
       {mode !== 'live' && (

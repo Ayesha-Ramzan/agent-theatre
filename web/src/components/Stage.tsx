@@ -10,13 +10,13 @@ import { AgentNote, StationNote, type NoteTarget } from './Notes'
 import { PixelAgent, spriteHeight } from './PixelAgent'
 import { Prop } from './Props'
 
-const W = 1000
-const H = 560
-const TW = 118 // tile width on screen
-const TH = 59 // tile height on screen
-const N = 7 // floor is N x N tiles
-const O = { x: 500, y: 124 } // screen position of the back corner
-const WALL = 118
+const W = 1200
+const H = 640
+const TW = 128 // tile width on screen
+const TH = 64 // tile height on screen
+const N = 8 // floor is N x N tiles
+const O = { x: 600, y: 122 } // screen position of the back corner
+const WALL = 120
 
 type Pt = [number, number]
 type StationId = Exclude<Spot, 'center' | 'other'>
@@ -198,7 +198,7 @@ const STATIONS: Record<StationId, StationDef> = {
     ),
   },
   mcp: {
-    x: 5.5, y: 5.35, w: 0.75, d: 0.75, stand: [6.35, 6.6], label: [5.88, 5.72, 116],
+    x: 5.5, y: 5.35, w: 0.75, d: 0.75, stand: [4.75, 6.4], label: [5.88, 5.72, 116],
     art: ({ color, active }) => (
       <>
         <Box x={5.5} y={5.35} w={0.75} d={0.75} h={98} color="#475569" />
@@ -217,10 +217,51 @@ function textAt([x, y]: Pt) {
   return { x, y: y + 7, textAnchor: 'middle' as const }
 }
 
+// spread the stations evenly along the walls (floor tiles moved per station)
+const SPREAD: Record<StationId, Pt> = {
+  skill: [0, 0],
+  read: [0, 0.25],
+  plan: [0, 0.6],
+  write: [0, 0.95],
+  ask: [0.2, 0],
+  web: [0.35, 0],
+  terminal: [0.6, 0],
+  agent: [0.9, 0],
+  mcp: [1.55, -1.95],
+}
+
+/** a station moved to its spot in the room, plus the screen offset for its art */
+function placed(id: StationId) {
+  const r = STATIONS[id]
+  const [dx, dy] = SPREAD[id]
+  return {
+    ...r,
+    x: r.x + dx,
+    y: r.y + dy,
+    stand: [r.stand[0] + dx, r.stand[1] + dy] as Pt,
+    label: [r.label[0] + dx, r.label[1] + dy, r.label[2]] as [number, number, number],
+    off: [((dx - dy) * TW) / 2, ((dx + dy) * TH) / 2] as Pt,
+  }
+}
+
+/** decorative potted plant (not clickable) */
+function Plant({ x, y }: { x: number; y: number }) {
+  const [cx, cy] = S(x + 0.2, y + 0.2, 52)
+  return (
+    <g pointerEvents="none">
+      <Shadow x={x} y={y} w={0.4} d={0.4} />
+      <Box x={x} y={y} w={0.4} d={0.4} h={30} color="#e7d6c5" />
+      <circle cx={cx - 10} cy={cy + 6} r={14} fill="#4f9d69" />
+      <circle cx={cx + 10} cy={cy + 4} r={13} fill="#3f8a5a" />
+      <circle cx={cx} cy={cy - 8} r={15} fill="#5fb07a" />
+    </g>
+  )
+}
+
 const ORDER = Object.keys(STATIONS) as StationId[]
-const depth = (d: StationDef) => d.x + d.w + d.y + d.d
-const CENTER: Pt = [3.6, 3.6]
-const HELPER_SPOTS: Pt[] = [[6.0, 2.3], [5.5, 2.75], [5.0, 3.2]]
+const depth = (d: { x: number; y: number; w: number; d: number }) => d.x + d.w + d.y + d.d
+const CENTER: Pt = [4.0, 4.0]
+const HELPER_SPOTS: Pt[] = [[6.9, 2.3], [6.4, 2.8], [5.9, 3.3]]
 
 function Tile({ gx, gy, fill, className }: { gx: number; gy: number; fill: string; className?: string }) {
   return <polygon className={className} points={pts(S(gx, gy), S(gx + 1, gy), S(gx + 1, gy + 1), S(gx, gy + 1))} fill={fill} />
@@ -261,7 +302,7 @@ function Room({ children }: { children: ReactNode }) {
 }
 
 function Label({ id, active, open }: { id: StationId; active: boolean; open: boolean }) {
-  const d = STATIONS[id]
+  const d = placed(id)
   const [x, y] = S(d.label[0], d.label[1], d.label[2])
   const c = CATEGORY[id]
   const text = id === 'mcp' ? 'MCP servers' : c.station
@@ -278,7 +319,7 @@ function Label({ id, active, open }: { id: StationId; active: boolean; open: boo
 export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   const skin = skinFor(agentId)
   const spot: Spot = scene.spot === 'other' ? 'mcp' : scene.spot
-  const standAt = spot === 'center' ? CENTER : STATIONS[spot].stand
+  const standAt = spot === 'center' ? CENTER : placed(spot).stand
   const [x, y] = S(...standAt)
   const prev = useRef<Pt>([x, y])
   const [walking, setWalking] = useState(false)
@@ -311,11 +352,12 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   const working = scene.step === 'act' || scene.step === 'observe'
   const activeId = (id: StationId) => spot === id && working
   const agentDepth = standAt[0] + standAt[1]
-  const behind = ORDER.filter((id) => depth(STATIONS[id]) <= agentDepth)
-  const front = ORDER.filter((id) => depth(STATIONS[id]) > agentDepth)
+  const behind = ORDER.filter((id) => depth(placed(id)) <= agentDepth)
+  const front = ORDER.filter((id) => depth(placed(id)) > agentDepth)
 
   const station = (id: StationId) => {
     const d = STATIONS[id]
+    const off = placed(id).off
     const c = CATEGORY[id]
     const active = activeId(id)
     return (
@@ -328,8 +370,10 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
         onClick={(ev) => { ev.stopPropagation(); toggle(id) }}
         onKeyDown={(ev) => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), toggle(id))}
       >
-        <Shadow x={d.x} y={d.y} w={d.w} d={d.d} />
-        <g className="iso-art">{d.art({ color: c.color, soft: c.soft, active })}</g>
+        <g transform={`translate(${off[0]},${off[1]})`}>
+          <Shadow x={d.x} y={d.y} w={d.w} d={d.d} />
+          <g className="iso-art">{d.art({ color: c.color, soft: c.soft, active })}</g>
+        </g>
       </g>
     )
   }
@@ -339,7 +383,7 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
   return (
     <div className="stage" onClick={() => setNote(null)}>
       <Room>
-        <polygon className="iso-rug" points={pts(S(2.9, 2.9), S(4.3, 2.9), S(4.3, 4.3), S(2.9, 4.3))} fill={spot === 'center' ? '#fbe3d8' : '#f1ece6'} />
+        <polygon className="iso-rug" points={pts(S(3.25, 3.25), S(4.75, 3.25), S(4.75, 4.75), S(3.25, 4.75))} fill={spot === 'center' ? '#fbe3d8' : '#f1ece6'} />
         {working && spot !== 'center' && <Glow at={standAt} color={CATEGORY[spot].soft} />}
 
         {behind.map(station)}
@@ -373,6 +417,9 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
 
         {front.map(station)}
 
+        <Plant x={2.4} y={7.25} />
+        <Plant x={7.25} y={6.6} />
+
         {ORDER.map((id) => <Label key={id} id={id} active={activeId(id)} open={note === id} />)}
 
         {skillFresh && (() => {
@@ -403,7 +450,7 @@ export function Stage({ scene, agentId }: { scene: Scene; agentId?: string }) {
         )
       })}
       {note && note !== 'agent' && (
-        <StationNote id={note} scene={scene} at={S(...(STATIONS[note as StationId] ?? STATIONS.mcp).label)} w={W} h={H} onClose={() => setNote(null)} />
+        <StationNote id={note} scene={scene} at={S(...placed(note as StationId).label)} w={W} h={H} onClose={() => setNote(null)} />
       )}
       {note === 'agent' && <AgentNote scene={scene} skin={skin} at={[x, y - lift / 2]} w={W} h={H} onClose={() => setNote(null)} />}
     </div>

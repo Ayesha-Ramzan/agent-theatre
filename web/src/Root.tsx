@@ -17,10 +17,7 @@ export default function Root() {
   return (
     <Suspense fallback={null}>
       {stage ? (
-        <>
-          <a className="view-link" href="#architecture">← Architecture view</a>
-          <Stage />
-        </>
+        <Stage />
       ) : (
         <Architecture />
       )}
