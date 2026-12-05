@@ -5,6 +5,7 @@ import { emptySpend, GROUPS, NODE_MAP, type NodeId, type Step } from './model'
 import { COMPACT_AT } from './scenarios'
 import type { usePlayer } from './usePlayer'
 import type { SessionInfo } from '../../../shared/events'
+import { skinFor } from '../agents'
 
 const LAYERS: { group: keyof typeof GROUPS; name: string; note: string }[] = [
   { group: 'brain', name: 'Tool definitions', note: 'what the model may ask to run' },
@@ -40,7 +41,7 @@ type Player = ReturnType<typeof usePlayer>
 
 const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)))
 
-export function Controls({ player }: { player: Player }) {
+export function Controls({ player, showContext }: { player: Player; showContext: boolean }) {
   const { steps, index, playing, speed, waiting, step } = player
   const tokens = step?.tokens ?? 0
   const window = step?.window ?? 200_000
@@ -63,7 +64,7 @@ export function Controls({ player }: { player: Player }) {
         <input type="range" className="flex-1 arch-range" min={0} max={Math.max(0, steps.length - 1)} value={Math.max(0, index)} onChange={(e) => player.seek(Number(e.target.value))} disabled={!steps.length} aria-label="Step" />
         <span className="w-24 text-right font-mono text-xs text-slate-500">{index + 1} / {steps.length}</span>
       </div>
-      <div className="w-64" title="Tokens in the context window">
+      {showContext && <div className="w-64" title="Tokens in the context window">
         <div className="mb-1 flex justify-between text-[11px] text-slate-500">
           <span>Context window</span>
           <span className={`font-mono ${hot ? 'text-amber-700' : ''}`}>{k(tokens)} / {k(window)} · {pct.toFixed(0)}%</span>
@@ -72,12 +73,12 @@ export function Controls({ player }: { player: Player }) {
           <motion.div className="h-full rounded-full" animate={{ width: `${pct}%`, backgroundColor: hot ? '#d97706' : '#c2552d' }} transition={{ duration: 0.5 }} />
           <div className="absolute inset-y-0 w-px bg-rose-500" style={{ left: `${COMPACT_AT * 100}%` }} />
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
 
-export function MiniTerminal({ player }: { player: Player }) {
+export function MiniTerminal({ player, idleText = '$ claude' }: { player: Player; idleText?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const { steps, index, step, waiting } = player
   const shown = steps.slice(Math.max(0, index - 150), index + 1).flatMap((s) => s.terminal.map((l, i) => ({ ...l, key: `${s.id}-${i}` })))
@@ -91,7 +92,7 @@ export function MiniTerminal({ player }: { player: Player }) {
         <span className="ml-2 text-xs text-slate-500">What you see in the CLI</span>
       </header>
       <div ref={ref} className="arch-term min-h-0 flex-1 overflow-y-auto p-3">
-        {!shown.length && <p className="text-slate-500">$ claude</p>}
+        {!shown.length && <p className="text-slate-500">{idleText}</p>}
         {shown.map((l) => (
           <p key={l.key} className={`term-${l.kind}`}>{l.kind === 'user' ? `> ${l.text}` : l.text}</p>
         ))}
@@ -170,7 +171,14 @@ export function SimulatorInput({ presets, onRun }: { presets: { id: string; labe
   )
 }
 
-export function LogInput({ onFiles, onSample, summary, error, busy }: { onFiles: (f: File[]) => void; onSample: () => void; summary: string; error: string; busy: boolean }) {
+export function LogInput({ onFiles, onSample, summary, error, busy, codex }: {
+  onFiles: (files: File[]) => void
+  onSample: (source: 'claude-code' | 'codex') => void
+  summary: string
+  error: string
+  busy: boolean
+  codex: boolean
+}) {
   const [over, setOver] = useState(false)
   return (
     <div
@@ -180,12 +188,16 @@ export function LogInput({ onFiles, onSample, summary, error, busy }: { onFiles:
       onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); onFiles([...e.dataTransfer.files]) }}
     >
       <label className="arch-btn arch-btn-primary cursor-pointer">
-        <FileUp size={15} /> Upload .jsonl
+        <FileUp size={15} /> Choose .jsonl files
         <input type="file" accept=".jsonl" multiple className="sr-only" onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
       </label>
-      <button className="arch-btn" onClick={onSample}><FlaskConical size={15} /> Load Sample .jsonl File</button>
-      <p className="min-w-48 flex-1 text-xs text-slate-500">
-        {error ? <span className="text-rose-700">{error}</span> : busy ? 'Reading…' : summary || 'Drop session files here (from ~/.claude/projects/). Add sub-agent files too if you like. They are read in your browser and never uploaded.'}
+      <button className="arch-btn" title="Claude Code sample" onClick={() => onSample('claude-code')}><FlaskConical size={15} /> Load Sample .jsonl File</button>
+      <button className="arch-btn" onClick={() => onSample('codex')}><FlaskConical size={15} /> Load Codex sample</button>
+      <p className="min-w-48 flex-1 text-xs text-slate-500" role="status">
+        {busy ? 'Reading…' : error ? <span className="text-rose-700">{error}</span> : summary || <>
+          Open Claude Code session and subagent files from <code>~/.claude/projects/</code>, or a Codex CLI export from <code>codex exec --json</code>. Files stay in your browser.
+        </>}
+        {codex && summary && !busy && !error && <span className="mt-1 block">Codex events replay in file order. The export omits the original prompt and event timing.</span>}
       </p>
     </div>
   )
@@ -200,21 +212,30 @@ const TOOL_ROWS: { id: NodeId; label: string }[] = [
 ]
 
 /** Where the tokens go, up to the current step. */
-export function TokenSpend({ player }: { player: Player }) {
+export function TokenSpend({ player, source }: { player: Player; source: 'claude-code' | 'codex' | 'mixed' | 'live' }) {
   const s = player.step?.spend ?? emptySpend()
   const toolTotal = Object.values(s.tools).reduce((a, b) => a + (b ?? 0), 0)
-  const rows = [
+  const claudeRows = [
     { label: 'Context re-read by the model', note: `${s.calls} requests · ${s.contextRead ? Math.round((s.cached / s.contextRead) * 100) : 0}% from cache`, value: s.contextRead, color: '#7c3aed' },
     { label: 'Model output', note: 'thinking, replies, tool calls', value: s.output, color: '#c2552d' },
     ...TOOL_ROWS.map((r) => ({ label: r.label, note: 'added to context (≈ chars / 4)', value: s.tools[r.id] ?? 0, color: GROUPS.tools.color })),
     { label: 'Sub-agents (own context)', note: 'their reads + output', value: s.subagents, color: '#0284c7' },
-  ].filter((r) => r.value > 0)
+  ]
+  const codexRows = [
+    { label: 'Recorded input', note: 'includes cached input', value: s.contextRead, color: '#7c3aed' },
+    { label: 'Cached input', note: 'already included in recorded input', value: s.cached, color: '#0284c7' },
+    { label: 'Recorded output', note: 'output tokens in the export usage report', value: s.output, color: '#c2552d' },
+  ]
+  const rows = (source === 'codex' || source === 'live' ? codexRows : source === 'mixed' ? [] : claudeRows).filter((r) => r.value > 0)
   const max = Math.max(1, ...rows.map((r) => r.value))
   const top = [...TOOL_ROWS].sort((a, b) => (s.tools[b.id] ?? 0) - (s.tools[a.id] ?? 0))[0]
   return (
     <section className="arch-panel arch-spend" aria-label="Token spend">
-      <header><Coins size={14} /> Where the tokens go</header>
-      {!rows.length && <p className="text-xs text-slate-500">Starts counting with the first model request.</p>}
+      <header><Coins size={14} /> {source === 'claude-code' ? 'Where the tokens go' : 'Token usage'}</header>
+      {!rows.length && <p className="text-xs text-slate-500">{source === 'codex'
+        ? 'Usage appears after a recorded Codex turn completes.'
+        : source === 'mixed' ? 'Open one log format to see its token breakdown.' : source === 'live' ? 'Waiting for a recorded usage report.' : 'Starts counting with the first model request.'}</p>}
+      {source === 'codex' && rows.length > 0 && <p className="text-xs text-slate-500">Resumed exports can include usage from earlier turns.</p>}
       {rows.map((r) => (
         <div key={r.label} className="arch-spend-row">
           <div className="flex justify-between gap-2 text-[12px]"><span className="font-medium text-slate-800">{r.label}</span><span className="font-mono text-slate-600">{k(r.value)}</span></div>
@@ -222,7 +243,7 @@ export function TokenSpend({ player }: { player: Player }) {
           <p className="text-[10.5px] text-slate-500">{r.note}</p>
         </div>
       ))}
-      {s.calls > 1 && (
+      {source === 'claude-code' && s.calls > 1 && (
         <p className="arch-spend-tip">
           The biggest cost is re-reading the context: every loop sends the whole conversation again ({k(Math.round(s.contextRead / s.calls))} tokens per request on average).
           {toolTotal > 0 && s.tools[top.id] ? ` The largest new input comes from ${top.label.toLowerCase()}.` : ''}
@@ -239,10 +260,10 @@ export function LiveInput({ sessions, following, connected, onFollow, info }: { 
       <select className="arch-input max-w-md flex-1" value={following} onChange={(e) => onFollow(e.target.value)} aria-label="Session to follow">
         <option value="latest">Follow the newest session automatically</option>
         {sessions.map((s) => (
-          <option key={s.id} value={s.id}>{s.live ? '● ' : ''}{s.title.slice(0, 60)} · {s.project.split('/').pop()}</option>
+          <option key={s.id} value={s.id}>{s.live ? '● ' : ''}{skinFor(s.agent).name} · {s.title.slice(0, 60)} · {s.project.split('/').pop()}</option>
         ))}
       </select>
-      <p className="min-w-48 flex-1 text-xs text-slate-500">{connected ? info || 'Use Claude Code in another terminal. Each step appears here as it happens.' : 'Live mode needs the local server: run `npm run dev` or `npx agent-theatre`.'}</p>
+      <p className="min-w-48 flex-1 text-xs text-slate-500">{connected ? info || 'Open a local coding-agent session to watch its recorded steps.' : 'Live mode needs the local Agent Theatre server.'}</p>
     </div>
   )
 }

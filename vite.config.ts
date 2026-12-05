@@ -10,8 +10,8 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 5180,
     proxy: {
-      '/api': 'http://localhost:4777',
-      '/live': { target: 'ws://localhost:4777', ws: true },
+      '/api': 'http://127.0.0.1:4777',
+      '/live': { target: 'ws://127.0.0.1:4777', ws: true },
     },
   },
 }))

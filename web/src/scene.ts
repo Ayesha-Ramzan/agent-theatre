@@ -62,11 +62,11 @@ export const emptyScene = (): Scene => ({
   last: {},
 })
 
-const toolNames = new Map<string, { category: ToolCategory; title: string }>()
+const sceneTools = new Map<string, { category: ToolCategory; title: string }>()
 
 const short = (s: string, n = 64) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-export function apply(s: Scene, e: TheatreEvent): Scene {
+export function apply(s: Scene, e: TheatreEvent, toolNames = sceneTools): Scene {
   const n: Scene = { ...s, current: e }
 
   // helper (subagent) activity: update the helper, keep the main doodle at the door

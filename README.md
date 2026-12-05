@@ -28,11 +28,11 @@ input → context and memory → model → security gate → tools → post-proc
 | Mode | What you get |
 |---|---|
 | **Interactive Simulator** | Three presets, your own prompts, `/review`, `/compact`, `/rewind`, and an Approve / Deny permission gate. No setup. |
-| **Real Session Log** | Drop in `.jsonl` files from `~/.claude/projects/` (add sub-agent files too), or load the bundled sample. Parsed in your browser, never uploaded. |
-| **Live Session** | Follows the Claude Code session running right now, step by step, through the local server. |
+| **Real Session Log** | Drop in Claude Code `.jsonl` transcripts or a Codex CLI JSONL export, or load a bundled sample. Files are parsed in your browser. |
+| **Live Session** | Follows local Claude Code, Codex CLI and Gemini CLI sessions through the local server. |
 
 All modes share play, pause, step, seek, reset and 1x / 2x speed, a CLI view beside the canvas,
-a context window meter, and a node inspector with the payload and the security and performance role.
+and a node inspector. The Claude Code views also include the context window meter.
 
 - **What gets sent?** shows what travels in one API request: tool definitions, system prompt,
   CLAUDE.md, memory and the skill list, the conversation so far, then your new prompt.
@@ -49,7 +49,18 @@ session logs show, not Anthropic's source code.
 - Hooks, the sandbox and MCP servers only apply if you have configured them.
 - The 80% compaction trigger is the simulator's rule; the real threshold can differ.
 
-The cartoon **Stage** view (`#stage`), which follows a live session, is described below.
+The cartoon **Stage** view (`#stage`) includes an English/Roman Urdu explainer and GIF export for replays and the bundled demo. The GIF is generated locally from sampled Stage frames.
+
+### Replay a Codex CLI run
+
+In **Real Session Log**, load the bundled Codex sample or capture a run and open the resulting file:
+
+```bash
+codex exec --json "Summarize the repository structure" > codex-session.jsonl
+```
+
+Codex events play back in file order. The export provides recorded commands, replies and usage totals. It lacks the original prompt and per-request context measurements.
+Usage reports in resumed exports can include earlier turns.
 
 Built with React, Vite, Tailwind CSS, React Flow, Framer Motion and Lucide.
 
@@ -67,11 +78,11 @@ web/src/arch/
 ## Quick start
 
 ```bash
-npx agent-theatre   # after the package is published to npm; for now, run from source
+npx @ayesha-ramzan/agent-theatre   # once published; for now run from source
 ```
 
-Then use Claude Code in another terminal as you normally would. Agent Theatre opens at
-<http://localhost:4777> and follows the newest session automatically.
+Open your coding agent in another terminal. Agent Theatre opens at <http://localhost:4777>
+and follows the newest recorded session automatically.
 
 ### From source
 
@@ -82,6 +93,10 @@ npm install
 npm run dev        # server on :4777 + UI with hot reload on :5180
 ```
 
+For the packaged local experience, run `npm run build`, then `npm start`. To preview the
+static demo, run `npm run build:demo` followed by `npx vite preview --mode demo`. The static
+build includes the simulator, browser log import and Stage demo.
+
 | Script | What it does |
 |---|---|
 | `npm run dev` | API server (tsx watch) and Vite dev server |
@@ -90,9 +105,11 @@ npm run dev        # server on :4777 + UI with hot reload on :5180
 | `npm run build:demo` | Static demo-only build (for GitHub Pages) |
 | `npm run demo:data` | Regenerate the sample demo session |
 | `npm run sample:log` | Regenerate the sample `.jsonl` file |
-| `npm test` | Tests for the simulator and log adapter |
+| `npm test` | Tests for the simulator, log adapter and local transcript service |
+| `npm pack` | Build and bundle the local CLI and web UI |
 
-CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-open`.
+CLI flags include `--port <n>` and `--no-open`. Use `--root <dir>` to watch a custom Claude Code
+folder only. Pass `--codex-root <dir>` or `--gemini-root <dir>` to supply additional custom folders.
 
 ## How it works
 
@@ -100,12 +117,13 @@ CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-op
 ~/.claude/projects/**/*.jsonl ─tail─▶ parser ─events─▶ WebSocket ─▶ Director ─▶ Stage · Loop · Timeline
 ```
 
-1. Claude Code writes every session as JSON Lines under `~/.claude/projects/`. Subagents
-   get their own files under `<session>/subagents/`.
-2. The server **tails** the active files, reading only the bytes that were added.
-3. A single **parser** module turns raw entries into a small, stable event model
-   (`shared/events.ts`): `prompt`, `context`, `thinking`, `tool_call`, `tool_result`, `text`,
-   `usage`, `subagent_start`, `turn_end`, and a few more.
+1. The server discovers Claude Code transcripts under `~/.claude/projects/`, Codex rollouts
+   under `~/.codex/sessions/` or `$CODEX_HOME/sessions/`, and Gemini CLI session files under
+   `~/.gemini/tmp/<project>/chats/`.
+2. Claude Code and Codex files are tailed as lines arrive. For very large Codex rollouts, the
+   most recent 8 MiB seed playback. Gemini snapshots are refreshed on file changes up to 32 MiB
+   so edits and rewinds can replace the displayed history.
+3. Provider adapters turn recorded entries into the shared model in `shared/events.ts`.
 4. Events stream to the browser over a WebSocket. A **Director** queue paces them, so each
    step stays on stage long enough to follow. When it falls behind, it catches up faster.
 
@@ -114,8 +132,8 @@ CLI flags: `--port <n>`, `--root <dir>` (default `~/.claude/projects`), `--no-op
 | Agent | Status |
 |---|---|
 | Claude Code | ✅ supported (live, replay) |
-| Codex CLI | 🎨 character ready, transcript adapter planned |
-| Gemini CLI | 🎨 character ready, transcript adapter planned |
+| Codex CLI | ✅ Live, saved-session replay, and Architecture import of `codex exec --json` exports |
+| Gemini CLI | ✅ Live and saved-session replay for current JSONL and legacy JSON sessions |
 
 To add an agent, add a skin to `web/src/agents.ts` and a transcript adapter on the server
 that produces the shared event model.
@@ -123,6 +141,7 @@ that produces the shared event model.
 ## Privacy
 
 - The server listens on `127.0.0.1` only.
+- Browser access to session data is restricted to the local app origin.
 - Nothing is uploaded anywhere. Agent Theatre needs no API keys. The pages load their fonts from Google Fonts; your session data is not sent anywhere.
 - Tool inputs and outputs are truncated before they reach the browser.
 
@@ -136,8 +155,13 @@ grids and rendered as crisp SVG rects.
 
 ## Roadmap
 
-See [docs/PLAN.md](docs/PLAN.md). Next up: an optional hooks integration for exact lifecycle
-events, a Roman Urdu explainer, GIF export of replays, and a cost estimate per session.
+See [docs/PLAN.md](docs/PLAN.md). Optional hooks for more precise lifecycle events and price-based
+session cost estimates remain future work.
+
+## Contributing with Codex
+
+Open this checkout in Codex and start substantial work with `$orchestrate <task>`.
+The project workflow and verification commands are in [AGENTS.md](AGENTS.md).
 
 ## Disclaimer
 

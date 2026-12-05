@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TheatreEvent } from '../../shared/events'
 import { Details, Explainer, LoopDiagram, Stats, Timeline, TopBar } from './components/Panels'
 import { Stage } from './components/Stage'
@@ -9,8 +9,35 @@ import { useTheatre } from './useTheatre'
 export default function App() {
   const t = useTheatre()
   const [selected, setSelected] = useState<TheatreEvent | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState('')
+  const exportRequest = useRef<AbortController | null>(null)
   const { scene } = t
   const skin = skinFor(t.session?.agent)
+
+  useEffect(() => () => exportRequest.current?.abort(), [])
+
+  async function exportReplay() {
+    if (exportRequest.current) return
+    const request = new AbortController()
+    exportRequest.current = request
+    setExporting(true)
+    setExportStatus('Preparing replay…')
+    try {
+      const { makeStageGif, downloadStageGif } = await import('./stageExport')
+      const gif = await makeStageGif(t.events, t.session?.agent, t.speed, request.signal, (done, total) => {
+        setExportStatus(`Rendering GIF frame ${done} of ${total}…`)
+      })
+      request.signal.throwIfAborted()
+      downloadStageGif(gif)
+      setExportStatus('GIF download started.')
+    } catch {
+      setExportStatus(request.signal.aborted ? 'GIF export cancelled.' : 'Could not create the replay GIF.')
+    } finally {
+      exportRequest.current = null
+      setExporting(false)
+    }
+  }
 
   return (
     <div className="app">
@@ -50,14 +77,24 @@ export default function App() {
             </div>
             <span className="task-label">{t.mode === 'demo' ? 'Demo task' : 'Task'}</span>
             <p>{scene.prompt || (t.session ? `Watching “${t.session.title}”. Waiting for the next prompt…` : `Waiting for ${skin.name}…`)}</p>
-            {t.mode === 'live' && !t.connected && <span className="warn">server offline: run `npx agent-theatre`</span>}
+            {t.mode === 'live' && !t.connected && <span className="warn">Server offline. Run npm run dev.</span>}
           </div>
+          {t.sourceError && <p className="task" role="alert">{t.sourceError}</p>}
           <Stage scene={scene} agentId={t.session?.agent} />
+          {(exporting || (t.mode !== 'live' && t.events.length > 0)) && (
+            <div className="player">
+              <button type="button" disabled={exporting} aria-describedby="gif-export-status" onClick={() => { void exportReplay() }}>Export replay GIF</button>
+              {exporting && <button type="button" onClick={() => exportRequest.current?.abort()}>Cancel export</button>}
+              <span className="muted" id="gif-export-status" role="status">
+                {exportStatus || 'Exports the Stage with captions. Longer replays are condensed.'}
+              </span>
+            </div>
+          )}
         </div>
         <aside className="side-col">
           <LoopDiagram scene={scene} />
           <Explainer scene={scene} />
-          <Stats scene={scene} />
+          <Stats scene={scene} showContext={!t.session || t.session.agent === 'claude-code'} />
         </aside>
       </main>
 
@@ -75,7 +112,7 @@ export default function App() {
       {selected && <Details event={selected} events={t.events} onClose={() => setSelected(null)} />}
 
       <footer>
-        Agent Theatre reads Claude Code's local transcripts on your machine. Nothing is uploaded. Not affiliated with Anthropic.
+        Agent Theatre reads supported session transcripts locally. Session data and GIFs stay on your device.
       </footer>
     </div>
   )

@@ -4,6 +4,8 @@ import { explain } from '../explain'
 import type { Scene, Step } from '../scene'
 import { CATEGORIES, CATEGORY } from '../theme'
 import type { Mode } from '../useTheatre'
+import { ExplanationLocaleSelect, useExplanationLocale } from './Notes'
+import { skinFor } from '../agents'
 
 // ------------------------------------------------------------ loop diagram
 
@@ -73,10 +75,14 @@ export function LoopDiagram({ scene }: { scene: Scene }) {
 // ------------------------------------------------------------ explainer
 
 export function Explainer({ scene }: { scene: Scene }) {
-  const { title, body } = explain(scene)
+  const locale = useExplanationLocale()
+  const { title, body } = explain(scene, locale)
   return (
-    <section className="card explainer" key={title}>
-      <p className="eyebrow">What's happening?</p>
+    <section className="card explainer" lang={locale}>
+      <header>
+        <p className="eyebrow">{locale === 'ur-Latn' ? 'Kya ho raha hai?' : "What's happening?"}</p>
+        <ExplanationLocaleSelect />
+      </header>
       <h3>{title}</h3>
       <p>{body}</p>
     </section>
@@ -87,7 +93,7 @@ export function Explainer({ scene }: { scene: Scene }) {
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
 
-export function Stats({ scene }: { scene: Scene }) {
+export function Stats({ scene, showContext = true }: { scene: Scene; showContext?: boolean }) {
   const max = Math.max(1, ...Object.values(scene.counts))
   const window = scene.context > 200_000 ? 1_000_000 : 200_000
   const pct = Math.min(100, (scene.context / window) * 100)
@@ -97,7 +103,7 @@ export function Stats({ scene }: { scene: Scene }) {
         <h3>Backstage numbers</h3>
         {scene.model && <span className="model">{scene.model.replace(/^claude-/, '')}</span>}
       </header>
-      <div className="meter" title="Tokens the model read on its latest step">
+      {showContext && <div className="meter" title="Tokens the model read on its latest step">
         <div className="meter-head">
           <span>Context window</span>
           <b>
@@ -107,7 +113,7 @@ export function Stats({ scene }: { scene: Scene }) {
         <div className="bar">
           <div style={{ width: `${pct}%` }} />
         </div>
-      </div>
+      </div>}
       <div className="counts">
         {CATEGORIES.filter((c) => scene.counts[c]).map((c) => (
           <div key={c} className="count-row">
@@ -329,7 +335,7 @@ export function TopBar(props: {
             {props.sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.live ? '● ' : ''}
-                {s.title.slice(0, 42)} · {s.project.split('/').pop()} · {ago(s.updated)}
+                {skinFor(s.agent).name} · {s.title.slice(0, 42)} · {s.project.split('/').pop()} · {ago(s.updated)}
               </option>
             ))}
           </select>
