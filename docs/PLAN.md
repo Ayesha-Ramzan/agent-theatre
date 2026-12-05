@@ -92,6 +92,13 @@ Every event carries `ts`, `session`, and `agent` (`main` or a subagent id).
 ## 7. Later ideas
 
 - Optional Claude Code **hooks** plugin for exact lifecycle events (PreToolUse/PostToolUse)
-- Roman Urdu / other languages for the explainer
-- Export a replay as a GIF or video for sharing
+- Other languages for the explainer
+- Video export for sharing
 - Cost estimate per session
+
+## Implementation status
+
+The Claude Code simulator, live view, Stage, replay and static demo are implemented.
+Codex and Gemini saved logs can be followed live through the local server or replayed
+on Stage. Architecture also imports `codex exec --json` exports. Stage now includes a
+Roman Urdu explainer and notes, and it exports local replay and demo GIFs.

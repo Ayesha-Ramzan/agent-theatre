@@ -1,10 +1,11 @@
 import { FileJson, GraduationCap, Layers, Radio, Theater } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ServerMessage, SessionInfo } from '../../../shared/events'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import type { SessionInfo, TheatreEvent } from '../../../shared/events'
 import { skinFor } from '../agents'
 import { AgentFace } from '../components/PixelAgent'
+import { useLiveSession } from '../useLiveSession'
 import Canvas from './Canvas'
-import { eventItem, parseLog, StepBuilder, type LogFile } from './logAdapter'
+import { eventItem, parseLog, StepBuilder, type LogFile, type ParsedLog } from './logAdapter'
 import { GROUPS, type NodeId } from './model'
 import { Controls, Inspector, LiveInput, LogInput, MiniTerminal, RequestAnatomy, SimulatorInput, TokenSpend } from './Panels'
 import { PRESETS, simulate } from './scenarios'
@@ -22,79 +23,68 @@ export default function ArchitectureApp() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [anatomy, setAnatomy] = useState(false)
+  const [logSource, setLogSource] = useState<ParsedLog['source']>('unknown')
+  const [liveAgent, setLiveAgent] = useState('claude-code')
+  const importRequest = useRef(0)
   const player = usePlayer()
-  const skin = skinFor('claude-code')
-  const [sessions, setSessions] = useState<SessionInfo[]>([])
-  const [following, setFollowing] = useState('latest')
-  const [connected, setConnected] = useState(false)
+  const codexLog = mode === 'log' && logSource === 'codex'
+  const mixedLog = mode === 'log' && logSource === 'mixed'
+  const providerLive = mode === 'live' && liveAgent !== 'claude-code'
+  const claudeView = !codexLog && !mixedLog && !providerLive
+  const skin = skinFor(mode === 'live' ? liveAgent : codexLog ? 'codex' : mixedLog ? 'agent' : 'claude-code')
   const [liveInfo, setLiveInfo] = useState('')
-  const ws = useRef<WebSocket | null>(null)
+  const builder = useRef<{ player: StepBuilder; external: boolean } | null>(null)
   const { load, append } = player
 
-  // live: follow a running session through the local server
-  useEffect(() => {
-    if (mode !== 'live') return
-    let builder = new StepBuilder()
-    let closed = false
-    let retry: ReturnType<typeof setTimeout>
-    const connect = () => {
-      const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/live`)
-      ws.current = sock
-      sock.onopen = () => setConnected(true)
-      sock.onclose = () => {
-        setConnected(false)
-        if (!closed) retry = setTimeout(connect, 1500)
-      }
-      sock.onmessage = (m) => {
-        const msg = JSON.parse(m.data) as ServerMessage
-        if (msg.type === 'hello' || msg.type === 'sessions') setSessions(msg.sessions)
-        if (msg.type === 'session') {
-          builder = new StepBuilder()
-          for (const e of msg.backlog) builder.feed(eventItem(e))
-          setLiveInfo(`Following “${msg.session.title}” in ${msg.session.project}`)
-          load(builder.steps.slice(), true, true)
-        }
-        if (msg.type === 'events') {
-          for (const e of msg.events) builder.feed(eventItem(e))
-          append(builder.steps.slice())
-        }
-      }
-    }
-    connect()
-    return () => {
-      closed = true
-      clearTimeout(retry)
-      ws.current?.close()
-      ws.current = null
-    }
-  }, [mode, load, append])
-
-  function follow(id: string) {
-    setFollowing(id)
-    ws.current?.send(JSON.stringify({ type: 'follow', session: id }))
-  }
+  const acceptSession = useCallback((session: SessionInfo, backlog: TheatreEvent[]) => {
+    const next = new StepBuilder()
+    const external = session.agent !== 'claude-code'
+    for (const event of backlog) next.feed(eventItem(event, external))
+    builder.current = { player: next, external }
+    setLiveAgent(session.agent)
+    setLiveInfo(`Following “${session.title}” in ${session.project}`)
+    load(next.steps.slice(), true, true)
+  }, [load])
+  const acceptEvents = useCallback((events: TheatreEvent[]) => {
+    const current = builder.current
+    if (!current) return
+    for (const event of events) current.player.feed(eventItem(event, current.external))
+    append(current.player.steps.slice())
+  }, [append])
+  const { sessions, following, connected, follow } = useLiveSession(mode === 'live', acceptSession, acceptEvents)
 
   const visited = useMemo(() => new Set(player.steps.slice(0, player.index + 1).flatMap((s) => s.nodes)), [player.steps, player.index])
 
   function switchMode(m: Mode) {
     if (m === mode) return
+    importRequest.current++
     setMode(m)
     setSummary('')
     setError('')
+    setBusy(false)
+    setLogSource('unknown')
+    setAnatomy(false)
+    setLiveInfo('')
+    setLiveAgent('claude-code')
     player.load([], false)
   }
 
   function openLog(files: LogFile[], label: string) {
-    const { steps, stats } = parseLog(files)
+    const { steps, stats, source } = parseLog(files)
+    setLogSource(steps.length ? source : 'unknown')
+    setAnatomy(false)
     if (!steps.length) {
-      setError('No Claude Code events found. Pick a session .jsonl from ~/.claude/projects/.')
+      setError('No supported events found. Choose a Claude Code session file or a Codex CLI export from codex exec --json.')
       setSummary('')
       player.load([], false)
       return
     }
     setError('')
+    const format = source === 'codex' ? ' · Codex CLI' : source === 'mixed' ? ' · Claude Code + Codex CLI' : ''
+    const prompts = source === 'claude-code' ? ` · ${stats.prompts} prompts` : ''
+    const usage = source === 'claude-code' ? ` · ${stats.subagents} sub-agents · ${stats.outputTokens.toLocaleString()} output tokens` : ''
     setSummary(
-      `${label}: ${stats.lines.toLocaleString()} lines · ${stats.prompts} prompts · ${stats.tools} tool calls · ${stats.subagents} sub-agents · ${stats.outputTokens.toLocaleString()} output tokens` +
+      `${label}${format}: ${stats.lines.toLocaleString()} lines${prompts} · ${stats.tools} tool calls${usage}` +
         (stats.bad ? ` · ${stats.bad} unreadable lines skipped` : '') +
         (stats.truncated ? ` · showing the last ${steps.length.toLocaleString()} steps` : ''),
     )
@@ -105,23 +95,31 @@ export default function ArchitectureApp() {
     const files = list.filter((f) => f.name.endsWith('.jsonl'))
     if (!files.length) return setError('Please choose a .jsonl file.')
     if (files.reduce((a, f) => a + f.size, 0) > MAX_BYTES) return setError('Those files are over 80 MB. Try a smaller session.')
+    const request = ++importRequest.current
     setBusy(true)
     try {
-      openLog(await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() }))), files.length === 1 ? files[0].name : `${files.length} files`)
+      const logs = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })))
+      if (request === importRequest.current) openLog(logs, files.length === 1 ? files[0].name : `${files.length} files`)
     } catch (e) {
-      setError(`Could not read the file: ${(e as Error).message}`)
+      if (request === importRequest.current) setError(`Could not read the file: ${(e as Error).message}`)
     } finally {
-      setBusy(false)
+      if (request === importRequest.current) setBusy(false)
     }
   }
 
-  async function onSample() {
+  async function onSample(source: 'claude-code' | 'codex') {
+    const request = ++importRequest.current
+    const filename = source === 'codex' ? 'sample-codex-session.jsonl' : 'sample-session.jsonl'
+    setBusy(true)
     try {
-      const r = await fetch(`${import.meta.env.BASE_URL}sample-session.jsonl`)
+      const r = await fetch(`${import.meta.env.BASE_URL}${filename}`)
       if (!r.ok) throw new Error(String(r.status))
-      openLog([{ name: 'sample-session.jsonl', text: await r.text() }], 'Sample session')
+      const text = await r.text()
+      if (request === importRequest.current) openLog([{ name: filename, text }], 'Sample session')
     } catch {
-      setError('Could not load the sample file.')
+      if (request === importRequest.current) setError('Could not load the sample file.')
+    } finally {
+      if (request === importRequest.current) setBusy(false)
     }
   }
 
@@ -136,16 +134,16 @@ export default function ArchitectureApp() {
         <div className="arch-agent" title={`Agent: ${skin.name} by ${skin.maker}`}>
           <AgentFace skin={skin} size={40} />
           <div>
-            <h1>{skin.name} <span>behind the scenes</span></h1>
-            <p>Agent Theatre · simplified teaching model, not affiliated with Anthropic</p>
+            <h1>{mixedLog ? 'Agent Theatre' : skin.name} <span>{providerLive ? 'live session' : claudeView ? 'behind the scenes' : 'session replay'}</span></h1>
+            <p>{claudeView ? 'Agent Theatre · simplified teaching model, not affiliated with Anthropic' : 'Recorded events on the reference diagram'}</p>
           </div>
         </div>
         <div className="arch-switch" role="tablist" aria-label="Mode">
           <button role="tab" aria-selected={mode === 'sim'} onClick={() => switchMode('sim')}><GraduationCap size={14} /> Interactive Simulator</button>
           <button role="tab" aria-selected={mode === 'log'} onClick={() => switchMode('log')}><FileJson size={14} /> Real Session Log</button>
-          <button role="tab" aria-selected={mode === 'live'} onClick={() => switchMode('live')} disabled={STATIC} title={STATIC ? 'Run Agent Theatre locally to watch live sessions' : 'Watch a running Claude Code session'}><Radio size={14} /> Live Session</button>
+          <button role="tab" aria-selected={mode === 'live'} onClick={() => switchMode('live')} disabled={STATIC} title={STATIC ? 'Run Agent Theatre locally to watch live sessions' : 'Watch a local coding-agent session'}><Radio size={14} /> Live Session</button>
         </div>
-        <button className="arch-btn" aria-pressed={anatomy} onClick={() => setAnatomy((v) => !v)}><Layers size={14} /> What gets sent?</button>
+        {claudeView && <button className="arch-btn" aria-pressed={anatomy} onClick={() => setAnatomy((v) => !v)}><Layers size={14} /> What gets sent?</button>}
         <a className="arch-btn" href="#stage"><Theater size={14} /> Cartoon Stage</a>
       </header>
 
@@ -153,22 +151,22 @@ export default function ArchitectureApp() {
         {mode === 'sim' ? (
           <SimulatorInput presets={PRESETS} onRun={(p) => player.load(simulate(p), true)} />
         ) : mode === 'log' ? (
-          <LogInput onFiles={onFiles} onSample={onSample} summary={summary} error={error} busy={busy} />
+          <LogInput onFiles={onFiles} onSample={onSample} summary={summary} error={error} busy={busy} codex={codexLog || mixedLog} />
         ) : (
           <LiveInput sessions={sessions} following={following} connected={connected} onFollow={follow} info={liveInfo} />
         )}
-        <Controls player={player} />
+        <Controls player={player} showContext={claudeView} />
       </div>
 
       <div className={`arch-main ${selected ? 'has-inspector' : ''}`}>
         <div className="arch-left">
-          <MiniTerminal player={player} />
-          <TokenSpend player={player} />
+          <MiniTerminal player={player} idleText={codexLog ? '$ codex exec --json' : mixedLog || providerLive ? 'Waiting for a recorded event.' : undefined} />
+          <TokenSpend player={player} source={providerLive ? 'live' : codexLog ? 'codex' : mixedLog ? 'mixed' : 'claude-code'} />
         </div>
         <section className="arch-panel arch-canvas">
           <Canvas step={player.step} visited={visited} selected={selected} waiting={player.waiting} speed={player.speed} onSelect={setSelected} />
           {player.step && <div className="arch-loop">Agentic loop #{player.step.loop}</div>}
-          {anatomy && <RequestAnatomy onClose={() => setAnatomy(false)} />}
+          {claudeView && anatomy && <RequestAnatomy onClose={() => setAnatomy(false)} />}
         </section>
         {selected && <Inspector id={selected} player={player} onClose={() => setSelected(null)} />}
       </div>

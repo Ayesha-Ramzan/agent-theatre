@@ -1,17 +1,21 @@
 {
-  "name": "agent-theatre",
+  "name": "@ayesha-ramzan/agent-theatre",
   "version": "0.1.0",
-  "description": "Watch Claude Code work behind the terminal, live, acted out by a doodle.",
+  "description": "Watch local coding-agent sessions and replay them on an isometric stage.",
   "type": "module",
   "license": "MIT",
   "bin": {
     "agent-theatre": "dist/server/server/cli.js"
   },
   "files": [
-    "dist"
+    "dist/server",
+    "dist/web"
   ],
   "engines": {
     "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "claude-code",
@@ -24,6 +28,7 @@
     "dev": "concurrently -n server,web -c yellow,cyan \"tsx watch server/cli.ts --no-open\" \"vite\"",
     "build": "vite build && tsc -p tsconfig.server.json",
     "build:demo": "vite build --mode demo",
+    "prepack": "npm run build 1>&2",
     "start": "node dist/server/server/cli.js",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "demo:data": "tsx scripts/make-demo.ts",

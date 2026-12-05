@@ -96,6 +96,7 @@ export function parseLine(
   } catch {
     return []
   }
+  if (!o || typeof o !== 'object') return []
   const ts = o.timestamp ? Date.parse(o.timestamp) : Date.now()
   const uid = String(o.uuid ?? `${ts}`)
   const ev = (i: number, e: Record<string, unknown>) =>
@@ -139,11 +140,12 @@ export function parseLine(
       const m = o.message ?? {}
       const blocks: Raw[] = Array.isArray(m.content) ? m.content : []
       blocks.forEach((b, i) => {
+        if (!b || typeof b !== 'object') return
         if (b.type === 'thinking' || b.type === 'redacted_thinking') {
           out.push(ev(i, { kind: 'thinking', ms: Number(o.thinkingDurationMs) || undefined }))
-        } else if (b.type === 'text' && b.text?.trim()) {
+        } else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
           out.push(ev(i, { kind: 'text', text: short(b.text.trim(), 4000) }))
-        } else if (b.type === 'tool_use') {
+        } else if (b.type === 'tool_use' && typeof b.name === 'string') {
           const input = b.input ?? {}
           out.push(
             ev(i, {

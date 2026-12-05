@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"sample-codex-thread"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"I’ll inspect the project structure and summarize the entry points."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"ls","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"ls","aggregated_output":"README.md\nserver\nweb\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"The project has a local TypeScript server and a React web app. The README explains both ways to run it."}}
+{"type":"turn.completed","usage":{"input_tokens":1400,"cached_input_tokens":1100,"output_tokens":90,"reasoning_output_tokens":40}}

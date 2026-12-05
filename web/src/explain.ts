@@ -1,7 +1,11 @@
 import type { Scene } from './scene'
+import { explainUrdu } from './explainUrdu'
+
+export type ExplanationLocale = 'en' | 'ur-Latn'
 
 // Plain-language explanation of the current step, for the "What's happening?" card.
-export function explain(s: Scene): { title: string; body: string } {
+export function explain(s: Scene, locale: ExplanationLocale = 'en'): { title: string; body: string } {
+  if (locale === 'ur-Latn') return explainUrdu(s)
   if (s.current && s.current.agent !== 'main') {
     return {
       title: 'A helper is working',

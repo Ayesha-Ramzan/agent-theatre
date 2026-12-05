@@ -1,8 +1,8 @@
-// Turns real Claude Code .jsonl files into architecture Steps, entirely in the
-// browser. Reuses the same transcript parser as the live server.
+// Turns Claude Code and Codex CLI JSONL logs into architecture Steps in the browser.
 
 import { newState, parseLine } from '../../../server/parser'
 import type { TheatreEvent } from '../../../shared/events'
+import { isCodexRecord, newCodexState, parseCodexRecord } from './codexLog'
 import { copySpend, edgesInto, emptySpend, type NodeId, type Step, type TermLine } from './model'
 
 export const MAX_STEPS = 6000
@@ -14,6 +14,7 @@ export interface LogFile {
 }
 
 export interface ParsedLog {
+  source: 'claude-code' | 'codex' | 'mixed' | 'unknown'
   steps: Step[]
   stats: { lines: number; bad: number; prompts: number; tools: number; subagents: number; outputTokens: number; truncated: number }
 }
@@ -24,10 +25,11 @@ export interface Item {
   ts: number
   agent: string
   raw: Record<string, any>
+  recorded?: true
 }
 
 /** Live events from the server become items too (the event itself is the payload). */
-export const eventItem = (e: TheatreEvent): Item => ({ e, ts: e.ts, agent: e.agent, raw: e as unknown as Record<string, any> })
+export const eventItem = (e: TheatreEvent, external = false): Item => ({ e, ts: e.ts, agent: e.agent, raw: e as unknown as Record<string, any>, ...(external ? { recorded: true } : {}) })
 
 /** shorten long strings so a snippet stays readable (and memory stays small) */
 function trim(v: unknown, depth = 0): unknown {
@@ -58,8 +60,12 @@ export function parseLog(files: LogFile[]): ParsedLog {
   const items: Item[] = []
   let lines = 0
   let bad = 0
-  for (const file of files) {
+  let claude = false
+  let codex = false
+  for (const [fileIndex, file] of files.entries()) {
     const state = newState()
+    const codexState = newCodexState(`codex-upload-${fileIndex}`)
+    let codexFile = false
     const fileAgent = file.name.match(/^agent-([\w-]+)\.jsonl$/)?.[1]
     let lastTs = 0
     for (const line of file.text.split('\n')) {
@@ -72,36 +78,52 @@ export function parseLog(files: LogFile[]): ParsedLog {
         bad++
         continue
       }
-      if (!raw || typeof raw !== 'object') {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         bad++
+        continue
+      }
+      if (isCodexRecord(raw) || (codexFile && raw.type === 'error' && typeof raw.message === 'string')) {
+        codexFile = true
+        codex = true
+        const base = { ts: lines, agent: 'main', raw, recorded: true as const }
+        if (['thread.started', 'turn.started', 'turn.completed', 'turn.failed', 'error'].includes(raw.type)) items.push(base)
+        for (const e of parseCodexRecord(raw, codexState, lines)) items.push({ ...base, e })
         continue
       }
       const ts = Date.parse(raw.timestamp ?? raw.snapshot?.timestamp ?? '') || lastTs
       lastTs = ts
       const agent: string = fileAgent ?? (raw.isSidechain ? String(raw.agentId ?? 'sidechain') : 'main')
       if (raw.type === 'file-history-delta') {
+        claude = true
         items.push({ special: 'checkpoint', ts, agent, raw })
         continue
       }
       const hook = raw.type === 'attachment' ? String(raw.attachment?.hookEvent ?? '') : ''
       if (hook === 'PreToolUse' || hook === 'PostToolUse') {
+        claude = true
         items.push({ special: hook === 'PreToolUse' ? 'prehook' : 'posthook', ts, agent, raw })
         continue
       }
-      for (const e of parseLine(line, 'upload', agent, state)) items.push({ e: { ...e, ts: ts || e.ts }, ts: ts || e.ts, agent, raw })
+      for (const e of parseLine(line, 'upload', agent, state)) {
+        claude = true
+        items.push({ e: { ...e, ts: ts || e.ts }, ts: ts || e.ts, agent, raw })
+      }
     }
   }
-  // stable sort keeps file order for equal or missing timestamps
-  if (files.length > 1) items.sort((a, b) => a.ts - b.ts)
+  // Claude transcripts can be interleaved by timestamp. Codex exports give file order.
+  if (files.length > 1 || (claude && codex)) {
+    items.sort((a, b) => Number(!!a.recorded) - Number(!!b.recorded) || a.ts - b.ts)
+  }
 
+  const source = codex ? (claude ? 'mixed' : 'codex') : claude ? 'claude-code' : 'unknown'
   const b = new StepBuilder(stats0(lines, bad), '.jsonl line from your log')
   for (const it of items) b.feed(it)
   const { steps, stats } = b
   if (steps.length > MAX_STEPS) {
     stats.truncated = steps.length - MAX_STEPS
-    return { steps: steps.slice(-MAX_STEPS), stats }
+    return { source, steps: steps.slice(-MAX_STEPS), stats }
   }
-  return { steps, stats }
+  return { source, steps, stats }
 }
 
 const stats0 = (lines = 0, bad = 0): ParsedLog['stats'] => ({ lines, bad, prompts: 0, tools: 0, subagents: 0, outputTokens: 0, truncated: 0 })
@@ -154,11 +176,39 @@ export class StepBuilder {
       else this.push(['posthooks'], 'PostToolUse hook ran', 'A hook ran after a tool call.', it.raw)
       return
     }
-    const e = it.e!
+    const e = it.e
+    if (!e) {
+      switch (it.raw.type) {
+        case 'thread.started':
+          this.loop = 0
+          this.spend = emptySpend()
+          break
+        case 'turn.started':
+          this.loop = 0
+          this.spend = emptySpend()
+          this.push(['headless'], 'Codex turn started', 'The export records the start of the turn.', it.raw, [], [])
+          break
+        case 'turn.completed':
+          this.push(['response'], 'Codex turn finished', 'Codex reported the turn as complete.', it.raw, [], ['response'])
+          break
+        case 'turn.failed':
+        case 'error': {
+          const value = it.raw.error?.message ?? it.raw.message
+          const text = typeof value === 'string' ? value.slice(0, 300) : 'Codex reported an error.'
+          this.push(['response'], 'Codex error', text, it.raw, [{ kind: 'error', text }])
+          break
+        }
+      }
+      return
+    }
     if (e.kind === 'usage') {
       stats.outputTokens += e.output
       const read = e.input + e.cacheRead + e.cacheWrite
-      if (sub) spend.subagents += read + e.output
+      if (it.recorded) {
+        spend.contextRead = read
+        spend.cached = e.cacheRead
+        spend.output = e.output
+      } else if (sub) spend.subagents += read + e.output
       else {
         spend.calls += 1
         spend.contextRead += read
@@ -169,7 +219,7 @@ export class StepBuilder {
       }
       const s = this.steps[this.steps.length - 1]
       if (s) {
-        if (!sub) {
+        if (!sub && !it.recorded) {
           s.tokens = this.tokens
           s.window = this.window
         }
@@ -199,17 +249,24 @@ export class StepBuilder {
         this.push([node], e.label, 'Material is added to the context window.', it.raw)
         break
       }
-      case 'thinking':
-        this.push(['api', 'thinking'], 'Model is thinking', e.ms ? `Reasoned for ${(e.ms / 1000).toFixed(1)}s. The reasoning text is usually not readable in logs.` : 'The model reads the whole context and decides the next move.', it.raw, [], this.last.includes('observer') ? ['observer'] : this.last.concat('api'))
+      case 'thinking': {
+        const from = this.last.includes('observer') ? ['observer' as const] : this.last.concat('api')
+        if (it.recorded) {
+          this.push(['api', 'thinking'], 'Reasoning summary recorded', 'The local log recorded a reasoning step.', it.raw, [], from)
+          break
+        }
+        const explanation = e.ms ? `Reasoned for ${(e.ms / 1000).toFixed(1)}s. The reasoning text is usually not readable in logs.` : 'The model reads the whole context and decides the next move.'
+        this.push(['api', 'thinking'], 'Model is thinking', explanation, it.raw, [], from)
         break
+      }
       case 'tool_call': {
         stats.tools++
         this.loop++
         const node = toolNode(e.tool, e.category)
         this.pending.set(e.toolId, node)
-        this.push(['permission'], `Permission check: ${e.tool}`, 'Rules and permission mode decide whether the call may run.', it.raw, [], ['api'], true)
+        if (!it.recorded) this.push(['permission'], `Permission check: ${e.tool}`, 'Rules and permission mode decide whether the call may run.', it.raw, [], ['api'], true)
         if (node === 'skills') this.push(['skills'], e.title, 'The full skill instructions are loaded.', it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['api'])
-        else this.push([node], e.title, `Next move: the model chose ${e.tool}.`, it.raw, [{ kind: 'tool', text: `● ${e.title}` }], ['permission'])
+        else this.push([node], e.title, `Next move: the model chose ${e.tool}.`, it.raw, [{ kind: 'tool', text: `● ${e.title}` }], [it.recorded ? 'api' : 'permission'])
         break
       }
       case 'tool_result': {
@@ -217,10 +274,11 @@ export class StepBuilder {
         const est = Math.ceil(e.size / 4)
         spend.tools[node] = (spend.tools[node] ?? 0) + est
         const denied = !e.ok && /doesn't want to proceed|permission.*denied|denied by user/i.test(e.preview)
-        this.push(['observer'], denied ? 'Call was denied' : e.ok ? 'Tool result observed' : 'Tool error observed', `About ${est.toLocaleString()} tokens of output go back to the model.`, it.raw,
+        const explanation = it.recorded ? 'The log recorded the tool outcome.' : `About ${est.toLocaleString()} tokens of output go back to the model.`
+        this.push(['observer'], denied ? 'Call was denied' : e.ok ? 'Tool result observed' : 'Tool error observed', explanation, it.raw,
           [{ kind: e.ok ? 'result' : 'error', text: `  ⎿ ${(e.preview.split('\n')[0] || '(no output)').slice(0, 140)}` }], denied ? ['permission'] : [node])
         // draw the full return path even when no post-hook was logged
-        if (!denied) this.steps[this.steps.length - 1].edges.push(`${node}>posthooks`, 'posthooks>observer')
+        if (!it.recorded && !denied) this.steps[this.steps.length - 1].edges.push(`${node}>posthooks`, 'posthooks>observer')
         break
       }
       case 'text':
@@ -233,7 +291,7 @@ export class StepBuilder {
         this.push(['prompt'], 'Interrupted by user', 'You stopped the turn.', it.raw, [{ kind: 'error', text: 'Interrupted by user' }], [])
         break
       case 'turn_end':
-        this.push(['response'], 'Turn finished', `The turn took ${(e.ms / 1000).toFixed(0)}s. Waiting for your next prompt.`, it.raw, [], ['response'])
+        this.push(['response'], 'Turn finished', e.ms > 0 ? `The turn took ${(e.ms / 1000).toFixed(0)}s.` : 'The local session recorded the end of the turn.', it.raw, [], ['response'])
         break
     }
   }
