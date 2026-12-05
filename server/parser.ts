@@ -29,6 +29,7 @@ export function categorize(tool: string): ToolCategory {
 
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '…' : s)
 const base = (p: string) => String(p ?? '').split('/').filter(Boolean).slice(-2).join('/')
+const recordedPath = (value: unknown) => typeof value === 'string' && value ? short(value, 500) : undefined
 
 /** A short, human label for a tool call, e.g. "Read App.tsx". */
 export function titleFor(tool: string, input: Raw = {}): string {
@@ -97,10 +98,12 @@ export function parseLine(
     return []
   }
   if (!o || typeof o !== 'object') return []
-  const ts = o.timestamp ? Date.parse(o.timestamp) : Date.now()
+  const recordedAt = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : NaN
+  const ts = Number.isFinite(recordedAt) ? recordedAt : Date.now()
   const uid = String(o.uuid ?? `${ts}`)
+  const responseId = o.type === 'assistant' && typeof o.message?.id === 'string' ? o.message.id : undefined
   const ev = (i: number, e: Record<string, unknown>) =>
-    ({ id: `${uid}:${i}`, ts, session, agent, ...e }) as TheatreEvent
+    ({ id: `${uid}:${i}`, ts, session, agent, ...(responseId ? { responseId } : {}), ...e }) as TheatreEvent
   const out: TheatreEvent[] = []
 
   switch (o.type) {
@@ -155,6 +158,7 @@ export function parseLine(
               category: categorize(b.name),
               title: titleFor(b.name, input),
               input: short(JSON.stringify(input, null, 1), MAX_INPUT),
+              path: recordedPath(input.file_path ?? input.notebook_path ?? input.path),
             }),
           )
         }
@@ -163,13 +167,19 @@ export function parseLine(
       if (m.usage && m.id && !state.seenUsage.has(m.id)) {
         state.seenUsage.add(m.id)
         const u = m.usage
+        const counters = {
+          input: u.input_tokens,
+          cacheRead: u.cache_read_input_tokens,
+          cacheWrite: u.cache_creation_input_tokens,
+          output: u.output_tokens,
+        }
+        const reported = Object.entries(counters).flatMap(([key, value]) => Number.isSafeInteger(value) && value >= 0 ? [key] : [])
         out.push(
           ev(99, {
             kind: 'usage',
-            input: u.input_tokens ?? 0,
-            cacheRead: u.cache_read_input_tokens ?? 0,
-            cacheWrite: u.cache_creation_input_tokens ?? 0,
-            output: u.output_tokens ?? 0,
+            ...Object.fromEntries(Object.entries(counters).map(([key, value]) => [key, reported.includes(key) ? value : 0])),
+            reported,
+            recordedAt: Number.isFinite(recordedAt) ? recordedAt : undefined,
             model: m.model,
           }),
         )
@@ -185,11 +195,11 @@ export function parseLine(
           return [ev(0, { kind: 'context', source: 'skills', label: `${n} skills available`, detail: short(String(a.content ?? ''), 800) })]
         }
         case 'nested_memory':
-          return [ev(0, { kind: 'context', source: 'memory', label: `Loaded ${base(a.path)}`, detail: short(String(a.content?.content ?? ''), 600) })]
+          return [ev(0, { kind: 'context', source: 'memory', label: `Loaded ${base(a.path)}`, path: recordedPath(a.path), detail: short(String(a.content?.content ?? (typeof a.content === 'string' ? a.content : '')), 600) })]
         case 'hook_success':
           return [ev(0, { kind: 'context', source: 'hook', label: `Hook ran: ${a.hookName ?? a.hookEvent}` })]
         case 'file':
-          return [ev(0, { kind: 'context', source: 'file', label: `Attached ${base(a.filename ?? a.path ?? 'file')}` })]
+          return [ev(0, { kind: 'context', source: 'file', label: `Attached ${base(a.filename ?? a.path ?? 'file')}`, path: recordedPath(a.path ?? a.filename) })]
         case 'invoked_skills':
           return [ev(0, { kind: 'context', source: 'skill_loaded', label: 'Skill instructions loaded' })]
       }

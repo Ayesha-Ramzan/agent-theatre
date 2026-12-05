@@ -16,6 +16,7 @@ export interface LogFile {
 export interface ParsedLog {
   source: 'claude-code' | 'codex' | 'mixed' | 'unknown'
   steps: Step[]
+  contextEvents: TheatreEvent[]
   stats: { lines: number; bad: number; prompts: number; tools: number; subagents: number; outputTokens: number; truncated: number }
 }
 
@@ -121,9 +122,9 @@ export function parseLog(files: LogFile[]): ParsedLog {
   const { steps, stats } = b
   if (steps.length > MAX_STEPS) {
     stats.truncated = steps.length - MAX_STEPS
-    return { source, steps: steps.slice(-MAX_STEPS), stats }
+    return { source, steps: steps.slice(-MAX_STEPS), stats, contextEvents: b.contextEvents }
   }
-  return { source, steps, stats }
+  return { source, steps, stats, contextEvents: b.contextEvents }
 }
 
 const stats0 = (lines = 0, bad = 0): ParsedLog['stats'] => ({ lines, bad, prompts: 0, tools: 0, subagents: 0, outputTokens: 0, truncated: 0 })
@@ -131,6 +132,7 @@ const stats0 = (lines = 0, bad = 0): ParsedLog['stats'] => ({ lines, bad, prompt
 /** Turns items into Steps one at a time, so live sessions can grow. */
 export class StepBuilder {
   steps: Step[] = []
+  readonly contextEvents: TheatreEvent[] = []
   spend = emptySpend()
   private agents = new Set<string>()
   private pending = new Map<string, NodeId>()
@@ -158,6 +160,7 @@ export class StepBuilder {
       window: this.window,
       loop: this.loop,
       inferred,
+      contextCursor: this.contextEvents.length,
       spend: copySpend(this.spend),
     })
     this.last = nodes
@@ -201,6 +204,7 @@ export class StepBuilder {
       }
       return
     }
+    if (!it.recorded) this.contextEvents.push(e)
     if (e.kind === 'usage') {
       stats.outputTokens += e.output
       const read = e.input + e.cacheRead + e.cacheWrite
@@ -219,6 +223,7 @@ export class StepBuilder {
       }
       const s = this.steps[this.steps.length - 1]
       if (s) {
+        s.contextCursor = this.contextEvents.length
         if (!sub && !it.recorded) {
           s.tokens = this.tokens
           s.window = this.window

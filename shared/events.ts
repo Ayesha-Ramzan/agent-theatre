@@ -18,6 +18,7 @@ interface Base {
   ts: number // ms since epoch
   session: string
   agent: string // "main" or a subagent id
+  responseId?: string // links entries emitted by the same model response
 }
 
 export type TheatreEvent = Base &
@@ -25,7 +26,7 @@ export type TheatreEvent = Base &
     | { kind: 'prompt'; text: string }
     | { kind: 'command'; name: string; args: string }
     | { kind: 'interrupt' }
-    | { kind: 'context'; source: 'skills' | 'memory' | 'hook' | 'file' | 'skill_loaded' | 'env'; label: string; detail?: string }
+    | { kind: 'context'; source: 'skills' | 'memory' | 'hook' | 'file' | 'skill_loaded' | 'env'; label: string; detail?: string; path?: string }
     | { kind: 'thinking'; ms?: number }
     | {
         kind: 'tool_call'
@@ -34,10 +35,11 @@ export type TheatreEvent = Base &
         category: ToolCategory
         title: string // short human label: "Read src/App.tsx"
         input: string // truncated JSON
+        path?: string
       }
     | { kind: 'tool_result'; toolId: string; ok: boolean; size: number; preview: string }
     | { kind: 'text'; text: string }
-    | { kind: 'usage'; input: number; cacheRead: number; cacheWrite: number; output: number; model?: string }
+    | { kind: 'usage'; input: number; cacheRead: number; cacheWrite: number; output: number; model?: string; recordedAt?: number; reported?: Array<'input' | 'cacheRead' | 'cacheWrite' | 'output'> }
     | { kind: 'compact' }
     | { kind: 'turn_end'; ms: number }
     | { kind: 'subagent_start'; label: string; agentType?: string }

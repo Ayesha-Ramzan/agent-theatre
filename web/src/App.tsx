@@ -3,19 +3,23 @@ import type { TheatreEvent } from '../../shared/events'
 import { Details, Explainer, LoopDiagram, Stats, Timeline, TopBar } from './components/Panels'
 import { Stage } from './components/Stage'
 import { AgentFace } from './components/PixelAgent'
+import { ContextInspector } from './components/ContextInspector'
 import { skinFor } from './agents'
 import { useTheatre } from './useTheatre'
 
 export default function App() {
   const t = useTheatre()
   const [selected, setSelected] = useState<TheatreEvent | null>(null)
+  const [contextSelection, setContextSelection] = useState<{ session?: string; cursor?: number; agent?: string }>()
   const [exporting, setExporting] = useState(false)
   const [exportStatus, setExportStatus] = useState('')
   const exportRequest = useRef<AbortController | null>(null)
   const { scene } = t
   const skin = skinFor(t.session?.agent)
+  const claudeContext = !t.session || t.session.agent === 'claude-code'
 
   useEffect(() => () => exportRequest.current?.abort(), [])
+  useEffect(() => setContextSelection(undefined), [t.session?.id])
 
   async function exportReplay() {
     if (exportRequest.current) return
@@ -94,7 +98,7 @@ export default function App() {
         <aside className="side-col">
           <LoopDiagram scene={scene} />
           <Explainer scene={scene} />
-          <Stats scene={scene} showContext={!t.session || t.session.agent === 'claude-code'} />
+          <Stats scene={scene} showContext={claudeContext} onInspectContext={claudeContext ? () => setContextSelection({ session: t.session?.id }) : undefined} />
         </aside>
       </main>
 
@@ -109,7 +113,19 @@ export default function App() {
         }}
       />
 
-      {selected && <Details event={selected} events={t.events} onClose={() => setSelected(null)} />}
+      {selected && <Details
+        event={selected}
+        events={t.events}
+        onClose={() => setSelected(null)}
+        onInspectContext={claudeContext && t.events.includes(selected) ? () => {
+          setContextSelection({ session: t.session?.id, cursor: t.events.indexOf(selected) + 1, agent: selected.agent })
+          setSelected(null)
+        } : undefined}
+      />}
+
+      {claudeContext && contextSelection && contextSelection.session === t.session?.id && (
+        <ContextInspector events={t.events} cursor={contextSelection.cursor ?? t.cursor} initialAgent={contextSelection.agent} onClose={() => setContextSelection(undefined)} />
+      )}
 
       <footer>
         Agent Theatre reads supported session transcripts locally. Session data and GIFs stay on your device.

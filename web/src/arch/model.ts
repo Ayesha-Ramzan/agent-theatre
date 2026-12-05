@@ -214,6 +214,8 @@ export interface Step {
   spend: Spend
   /** true when the log doesn't record this stage and it is implied */
   inferred?: boolean
+  /** Number of normalized transcript events visible to Context Inspector at this step. */
+  contextCursor?: number
 }
 
 export const edgesInto = (from: NodeId[], to: NodeId[]) =>

@@ -41,7 +41,7 @@ type Player = ReturnType<typeof usePlayer>
 
 const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)))
 
-export function Controls({ player, showContext }: { player: Player; showContext: boolean }) {
+export function Controls({ player, showContext, onInspectContext }: { player: Player; showContext: boolean; onInspectContext?: () => void }) {
   const { steps, index, playing, speed, waiting, step } = player
   const tokens = step?.tokens ?? 0
   const window = step?.window ?? 200_000
@@ -66,7 +66,10 @@ export function Controls({ player, showContext }: { player: Player; showContext:
       </div>
       {showContext && <div className="w-64" title="Tokens in the context window">
         <div className="mb-1 flex justify-between text-[11px] text-slate-500">
-          <span>Context window</span>
+          <span className="context-inspector-meter-label">
+            Context window
+            {onInspectContext && <button type="button" className="context-inspector-trigger" aria-haspopup="dialog" aria-label="Context Inspector" onClick={onInspectContext}>Inspect</button>}
+          </span>
           <span className={`font-mono ${hot ? 'text-amber-700' : ''}`}>{k(tokens)} / {k(window)} · {pct.toFixed(0)}%</span>
         </div>
         <div className="relative h-2 overflow-hidden rounded-full bg-slate-200">

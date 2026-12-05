@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { SessionInfo, TheatreEvent } from '../../../shared/events'
 import { skinFor } from '../agents'
 import { AgentFace } from '../components/PixelAgent'
+import { ContextInspector } from '../components/ContextInspector'
 import { useLiveSession } from '../useLiveSession'
 import Canvas from './Canvas'
 import { eventItem, parseLog, StepBuilder, type LogFile, type ParsedLog } from './logAdapter'
@@ -23,9 +24,11 @@ export default function ArchitectureApp() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [anatomy, setAnatomy] = useState(false)
+  const [contextOpen, setContextOpen] = useState(false)
   const [logSource, setLogSource] = useState<ParsedLog['source']>('unknown')
   const [liveAgent, setLiveAgent] = useState('claude-code')
   const importRequest = useRef(0)
+  const importedContext = useRef<TheatreEvent[]>([])
   const player = usePlayer()
   const codexLog = mode === 'log' && logSource === 'codex'
   const mixedLog = mode === 'log' && logSource === 'mixed'
@@ -33,14 +36,14 @@ export default function ArchitectureApp() {
   const claudeView = !codexLog && !mixedLog && !providerLive
   const skin = skinFor(mode === 'live' ? liveAgent : codexLog ? 'codex' : mixedLog ? 'agent' : 'claude-code')
   const [liveInfo, setLiveInfo] = useState('')
-  const builder = useRef<{ player: StepBuilder; external: boolean } | null>(null)
+  const builder = useRef<{ player: StepBuilder; external: boolean; sessionId: string } | null>(null)
   const { load, append } = player
 
   const acceptSession = useCallback((session: SessionInfo, backlog: TheatreEvent[]) => {
     const next = new StepBuilder()
     const external = session.agent !== 'claude-code'
     for (const event of backlog) next.feed(eventItem(event, external))
-    builder.current = { player: next, external }
+    builder.current = { player: next, external, sessionId: session.id }
     setLiveAgent(session.agent)
     setLiveInfo(`Following “${session.title}” in ${session.project}`)
     load(next.steps.slice(), true, true)
@@ -64,15 +67,19 @@ export default function ArchitectureApp() {
     setBusy(false)
     setLogSource('unknown')
     setAnatomy(false)
+    setContextOpen(false)
+    importedContext.current = []
     setLiveInfo('')
     setLiveAgent('claude-code')
     player.load([], false)
   }
 
   function openLog(files: LogFile[], label: string) {
-    const { steps, stats, source } = parseLog(files)
+    const { steps, stats, source, contextEvents } = parseLog(files)
+    importedContext.current = source === 'claude-code' ? contextEvents : []
     setLogSource(steps.length ? source : 'unknown')
     setAnatomy(false)
+    setContextOpen(false)
     if (!steps.length) {
       setError('No supported events found. Choose a Claude Code session file or a Codex CLI export from codex exec --json.')
       setSummary('')
@@ -123,6 +130,9 @@ export default function ArchitectureApp() {
     }
   }
 
+  const canInspectContext = claudeView && mode !== 'sim'
+  const contextEvents = mode === 'live' ? builder.current?.player.contextEvents ?? [] : importedContext.current
+
   return (
     <div
       className="arch-root"
@@ -155,8 +165,16 @@ export default function ArchitectureApp() {
         ) : (
           <LiveInput sessions={sessions} following={following} connected={connected} onFollow={follow} info={liveInfo} />
         )}
-        <Controls player={player} showContext={claudeView} />
+        <Controls player={player} showContext={claudeView} onInspectContext={canInspectContext ? () => setContextOpen(true) : undefined} />
       </div>
+      {canInspectContext && contextOpen && (
+        <ContextInspector
+          key={mode === 'live' ? builder.current?.sessionId : importRequest.current}
+          events={contextEvents}
+          cursor={player.step?.contextCursor ?? 0}
+          onClose={() => setContextOpen(false)}
+        />
+      )}
 
       <div className={`arch-main ${selected ? 'has-inspector' : ''}`}>
         <div className="arch-left">

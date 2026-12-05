@@ -93,7 +93,7 @@ export function Explainer({ scene }: { scene: Scene }) {
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
 
-export function Stats({ scene, showContext = true }: { scene: Scene; showContext?: boolean }) {
+export function Stats({ scene, showContext = true, onInspectContext }: { scene: Scene; showContext?: boolean; onInspectContext?: () => void }) {
   const max = Math.max(1, ...Object.values(scene.counts))
   const window = scene.context > 200_000 ? 1_000_000 : 200_000
   const pct = Math.min(100, (scene.context / window) * 100)
@@ -105,7 +105,10 @@ export function Stats({ scene, showContext = true }: { scene: Scene; showContext
       </header>
       {showContext && <div className="meter" title="Tokens the model read on its latest step">
         <div className="meter-head">
-          <span>Context window</span>
+          <span className="context-inspector-meter-label">
+            Context window
+            {onInspectContext && <button type="button" className="context-inspector-trigger" aria-haspopup="dialog" aria-label="Context Inspector" onClick={onInspectContext}>Inspect</button>}
+          </span>
           <b>
             {fmt(scene.context)} / {fmt(window)}
           </b>
@@ -238,7 +241,7 @@ export function Timeline({
 
 // ------------------------------------------------------------ details drawer
 
-export function Details({ event, events, onClose }: { event: TheatreEvent; events: TheatreEvent[]; onClose: () => void }) {
+export function Details({ event, events, onClose, onInspectContext }: { event: TheatreEvent; events: TheatreEvent[]; onClose: () => void; onInspectContext?: () => void }) {
   const c = chipOf(event)
   const result =
     event.kind === 'tool_call' ? events.find((e) => e.kind === 'tool_result' && e.toolId === event.toolId) : undefined
@@ -273,6 +276,7 @@ export function Details({ event, events, onClose }: { event: TheatreEvent; event
         {event.kind === 'tool_result' && <pre>{event.preview}</pre>}
         {event.kind === 'context' && event.detail && <pre>{event.detail}</pre>}
         {event.kind === 'thinking' && <p>The model's reasoning is private in the transcript. Only its timing is recorded.</p>}
+        {onInspectContext && <button type="button" className="context-inspector-trigger" aria-haspopup="dialog" onClick={onInspectContext}>Inspect context at this step</button>}
       </aside>
     </div>
   )

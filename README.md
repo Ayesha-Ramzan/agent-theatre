@@ -40,6 +40,7 @@ and a node inspector. The Claude Code views also include the context window mete
   model on every request (and how much came from the prompt cache), model output, tool results by
   type (estimated as characters / 4), and sub-agents.
 - **Recent moves** lists the last few decisions, so you can follow how one result leads to the next.
+- **Context Inspector** opens from the Claude Code context meter in Stage and in Architecture log or live playback. It shows observed source previews, per-request token counts and timing, separate helper context, compaction, and published Anthropic model cutoffs for identified models. In Stage, open a Timeline event and choose **Inspect context at this step** to pin the drawer to that point. Request timing is inferred from response records. The complete request and the contents of the prompt cache are unavailable in transcript playback.
 
 **How accurate is it?** It is a simplified teaching model based on public documentation and what
 session logs show, not Anthropic's source code.
