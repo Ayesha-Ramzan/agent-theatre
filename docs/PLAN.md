@@ -102,3 +102,8 @@ The Claude Code simulator, live view, Stage, replay and static demo are implemen
 Codex and Gemini saved logs can be followed live through the local server or replayed
 on Stage. Architecture also imports `codex exec --json` exports. Stage now includes a
 Roman Urdu explainer and notes, and it exports local replay and demo GIFs.
+
+The Run Debugger (`#debug`, spec 004) rewinds any recorded run step by step and jumps to the
+first error. With `--allow-rerun`, it can edit a prompt step and re-run the agent headless as a
+linked fork. It compares any two runs by metrics, aligned steps and an answer diff. Editing tool
+results or model replies mid-run would need a model proxy and remains future work.

@@ -55,6 +55,7 @@ export interface SessionInfo {
   updated: number
   size: number
   live: boolean // written to in the last 2 minutes
+  projectFromLog?: boolean // project came from the transcript itself, not guessed from a folder name
 }
 
 // server -> browser websocket messages
