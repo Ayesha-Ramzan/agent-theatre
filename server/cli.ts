@@ -22,6 +22,8 @@ if (flag('help') || flag('h')) {
   --root <dir>   use a custom Claude Code projects folder and opt out of other default folders
   --codex-root <dir>   use a Codex sessions folder (default ${DEFAULT_CODEX_ROOT})
   --gemini-root <dir>  use a Gemini workspace cache folder (default ${DEFAULT_GEMINI_ROOT})
+  --allow-rerun  let the Run Debugger start headless agent re-runs (claude -p, codex exec, gemini -p)
+                 in the original project folder, with each agent's default permissions
   --no-open      don't open the browser`)
   process.exit(0)
 }
@@ -38,18 +40,22 @@ const server = start({
     codex: flag('codex-root') || !flag('root') ? resolve(value('codex-root', DEFAULT_CODEX_ROOT)) : undefined,
     gemini: flag('gemini-root') || !flag('root') ? resolve(value('gemini-root', DEFAULT_GEMINI_ROOT)) : undefined,
   },
+  allowRerun: flag('allow-rerun'),
   // dist/server/server/cli.js -> dist/web
   webDir: resolve(value('web', join(here, '..', '..', 'web'))),
 })
 
 server.on('listening', () => {
   const url = `http://localhost:${port}`
-  console.log(`\n  🎭 Agent Theatre is open at ${url}\n  Open a local coding-agent session to watch it work.\n`)
+  console.log(`\n  🎭 Agent Theatre is open at ${url}\n  Open a local coding-agent session to watch it work.\n  Run Debugger: ${url}/#debug${flag('allow-rerun') ? ' (re-runs enabled)' : ''}\n`)
   if (!flag('no-open')) {
     const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open'
     spawn(opener, [url], { stdio: 'ignore', detached: true, shell: process.platform === 'win32' }).on('error', () => {})
   }
 })
+// Exit cleanly on Ctrl-C or a service stop: the 'exit' hook stops any running re-run agent.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => process.exit(0))
+
 server.on('error', (e: NodeJS.ErrnoException) => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${port} is busy. Try --port ${port + 1}` : e.message)
   process.exit(1)

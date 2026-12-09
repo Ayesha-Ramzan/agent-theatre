@@ -110,6 +110,7 @@ export function listProviderSessions(roots: ProviderRoots, limit: number): Provi
         id, agent: provider, size, updated,
         title: metadata.title?.slice(0, 120) || (provider === 'codex' ? 'Codex session' : 'Gemini session'),
         project: metadata.project || basename(path),
+        projectFromLog: !!metadata.project,
         live: Date.now() - updated < 120_000,
       },
     })

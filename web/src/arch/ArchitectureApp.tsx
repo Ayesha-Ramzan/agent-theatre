@@ -1,4 +1,4 @@
-import { FileJson, GraduationCap, Layers, Radio, Theater } from 'lucide-react'
+import { Bug, FileJson, GraduationCap, Layers, Radio, Theater } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { SessionInfo, TheatreEvent } from '../../../shared/events'
 import { skinFor } from '../agents'
@@ -154,6 +154,7 @@ export default function ArchitectureApp() {
           <button role="tab" aria-selected={mode === 'live'} onClick={() => switchMode('live')} disabled={STATIC} title={STATIC ? 'Run Agent Theatre locally to watch live sessions' : 'Watch a local coding-agent session'}><Radio size={14} /> Live Session</button>
         </div>
         {claudeView && <button className="arch-btn" aria-pressed={anatomy} onClick={() => setAnatomy((v) => !v)}><Layers size={14} /> What gets sent?</button>}
+        <a className="arch-btn" href="#debug"><Bug size={14} /> Run Debugger</a>
         <a className="arch-btn" href="#stage"><Theater size={14} /> Cartoon Stage</a>
       </header>
 

@@ -52,6 +52,36 @@ session logs show, not Anthropic's source code.
 
 The cartoon **Stage** view (`#stage`) includes an English/Roman Urdu explainer and GIF export for replays and the bundled demo. The GIF is generated locally from sampled Stage frames.
 
+## Run Debugger
+
+When an agent run goes wrong, open the **Run Debugger** (`#debug`) to find where.
+
+![Run Debugger rewound to the first failed tool call, with its input, error output and run state](docs/images/run-debugger-rewind.png)
+
+- **Rewind**: every recorded run (Claude Code, Codex CLI, Gemini CLI) becomes a list of steps:
+  prompts, context, tool calls merged with their results, answers and stops. Scrub the timeline
+  or use ← → to step back. The inspector shows the full step and the run's state at that point
+  (tool calls, errors, tokens so far). **Jump to first error** goes straight to the first failed
+  tool call.
+- **Edit & re-run**: pick a prompt step, change it and re-run. Agent Theatre starts the same agent
+  headless (`claude -p`, `codex exec --json`, `gemini -p`) in the original project folder. The new
+  run is recorded like any other session and linked back as a fork in `~/.agent-theatre/forks.json`.
+  "Include earlier turns" replays earlier prompts and answers as plain text. This is an
+  approximation, because the CLIs cannot resume from the middle of a session.
+- **Compare**: choose run A and run B to see a metrics table (steps, tool calls, errors, tokens,
+  duration, files edited), the steps aligned side by side (same, changed, only in A, only in B) and
+  a line diff of the final answers.
+
+![Run Debugger comparing the demo run with a synthetic fork: metrics and the steps that differ](docs/images/run-debugger-compare.png)
+
+The screenshots use the bundled demo and its synthetic fork.
+
+Re-runs are **off by default** because they start an agent that can read and change your project.
+Start with `npx agent-theatre --allow-rerun` (or `npm run dev:rerun`) to turn them on. Without the
+flag, the debugger shows the exact command and lets you copy the prompt. Agents keep their own
+default permissions: Agent Theatre never adds `--yolo` or permission-bypass flags. The static demo
+includes a synthetic fork, so rewind and compare also work there.
+
 ### Replay a Codex CLI run
 
 In **Real Session Log**, load the bundled Codex sample or capture a run and open the resulting file:
@@ -109,7 +139,7 @@ build includes the simulator, browser log import and Stage demo.
 | `npm test` | Tests for the simulator, log adapter and local transcript service |
 | `npm pack` | Build and bundle the local CLI and web UI |
 
-CLI flags include `--port <n>` and `--no-open`. Use `--root <dir>` to watch a custom Claude Code
+CLI flags include `--port <n>`, `--no-open` and `--allow-rerun` (lets the Run Debugger start headless re-runs). Use `--root <dir>` to watch a custom Claude Code
 folder only. Pass `--codex-root <dir>` or `--gemini-root <dir>` to supply additional custom folders.
 
 ## How it works
@@ -145,6 +175,8 @@ that produces the shared event model.
 - Browser access to session data is restricted to the local app origin.
 - Nothing is uploaded anywhere. Agent Theatre needs no API keys. The pages load their fonts from Google Fonts; your session data is not sent anywhere.
 - Tool inputs and outputs are truncated before they reach the browser.
+- Re-runs happen only with `--allow-rerun`. They accept only same-origin JSON requests and run one at a time
+  with a 15-minute limit. Fork links (session ids, the edited prompt and status) stay in `~/.agent-theatre/`.
 
 ## Tech
 

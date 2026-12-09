@@ -12,4 +12,4 @@ Last verify: <summary line>
 -->
 Active: none
 
-Last completed: [Live providers, GIF and Roman Urdu](specs/003-live-providers/spec.md)
+Last completed: [Run Debugger: rewind, edit & re-run, run diff](specs/004-run-debugger/spec.md)

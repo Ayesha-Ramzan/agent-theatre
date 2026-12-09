@@ -85,6 +85,7 @@ function describe(path: string, id: string, projectDir: string): SessionInfo | u
     id,
     agent: 'claude-code',
     project: cwd ? decodeField(cwd) : projectDir.replace(/-/g, '/'),
+    projectFromLog: !!cwd,
     title: decodeField(title).slice(0, 120) || 'Untitled session',
     updated: st.mtimeMs,
     size: st.size,

@@ -26,12 +26,14 @@
   ],
   "scripts": {
     "dev": "concurrently -n server,web -c yellow,cyan \"tsx watch server/cli.ts --no-open\" \"vite\"",
+    "dev:rerun": "concurrently -n server,web -c yellow,cyan \"tsx watch server/cli.ts --no-open --allow-rerun\" \"vite\"",
     "build": "vite build && tsc -p tsconfig.server.json",
     "build:demo": "vite build --mode demo",
     "prepack": "npm run build 1>&2",
     "start": "node dist/server/server/cli.js",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "demo:data": "tsx scripts/make-demo.ts",
+    "demo:fork": "tsx scripts/make-demo-fork.ts",
     "inspect": "tsx scripts/inspect.ts",
     "test": "tsx --test tests/*.test.ts",
     "sample:log": "tsx scripts/make-sample-log.ts"
